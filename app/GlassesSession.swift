@@ -33,6 +33,8 @@ final class GlassesSession: ObservableObject {
   @Published var lastError: String?
   @Published var isConnected = false
   @Published var useMock = false
+  /// True after the glasses refused a session because their own app is out of date.
+  @Published var needsGlassesAppUpdate = false
   /// One line per pair of glasses the SDK knows about: name, link, fit to wear.
   @Published var deviceLines: [String] = []
 
@@ -63,7 +65,13 @@ final class GlassesSession: ObservableObject {
     registrationTask = Task { [weak self] in
       for await state in Wearables.shared.registrationStateStream() {
         guard let self else { return }
-        self.registration = String(describing: state)
+        switch state {
+        case .registered: self.registration = "registered"
+        case .registering: self.registration = "registering"
+        case .available: self.registration = "not registered"
+        case .unavailable: self.registration = "not registered, no glasses"
+        default: self.registration = String(describing: state)
+        }
         if case .registered = state { self.isRegistered = true } else { self.isRegistered = false }
       }
     }
@@ -86,7 +94,7 @@ final class GlassesSession: ObservableObject {
         device.addDeviceStateListener { [weak self] state in
           let line =
             "link \(state.linkState) · \(state.compatibility) · \(state.donState) · "
-            + "battery \(state.batteryLevel)"
+            + "battery \(state.batteryLevel.map { "\($0)%" } ?? "unknown")"
           Task { @MainActor in
             self?.deviceInfo[name] = line
             self?.publishDevices()
@@ -122,6 +130,18 @@ final class GlassesSession: ObservableObject {
         _ = try await Wearables.shared.handleUrl(url)
       } catch {
         lastError = "Callback: \(error.localizedDescription)"
+      }
+    }
+  }
+
+  /// Opens the page in Meta AI that updates the app on the glasses.
+  func openGlassesAppUpdate() {
+    Task {
+      do {
+        try await Wearables.shared.openDATGlassesAppUpdate()
+        needsGlassesAppUpdate = false
+      } catch {
+        lastError = "Could not open Meta AI: \(error.localizedDescription)"
       }
     }
   }
@@ -183,6 +203,7 @@ final class GlassesSession: ObservableObject {
         Task { [weak self] in
           for await error in errors {
             self?.lastError = "Session: \(error.description)"
+            if case .datAppOnTheGlassesUpdateRequired = error { self?.needsGlassesAppUpdate = true }
           }
         },
       ]

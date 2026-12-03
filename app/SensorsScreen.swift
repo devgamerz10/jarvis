@@ -79,6 +79,9 @@ struct SensorsScreen: View {
           if !glasses.isRegistered && !glasses.useMock {
             Button("Register with Meta AI") { glasses.register() }
           }
+          if glasses.needsGlassesAppUpdate {
+            Button("Update the app on the glasses") { glasses.openGlassesAppUpdate() }
+          }
           if glasses.isConnected {
             Button("Disconnect", role: .destructive) { glasses.disconnect() }
           } else {
