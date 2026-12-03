@@ -68,7 +68,7 @@ final class GlassesSession: ObservableObject {
       do {
         try await Wearables.shared.startRegistration()
       } catch {
-        lastError = "Registration: \(error.description)"
+        lastError = "Registration: \(error.localizedDescription)"
       }
     }
   }
