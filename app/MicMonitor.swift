@@ -49,8 +49,8 @@ final class MicMonitor: ObservableObject {
 
   private func openMic() throws {
     let audio = AVAudioSession.sharedInstance()
-    // .allowBluetooth is the hands-free profile, the only one that carries a mic.
-    try audio.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth])
+    // .allowBluetoothHFP is the hands-free profile, the only one that carries a mic.
+    try audio.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP])
     try audio.setActive(true)
 
     // Prefer a Bluetooth hands-free input when one is connected.

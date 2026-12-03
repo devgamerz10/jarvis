@@ -5,3 +5,6 @@ Payload/
 *.ipa
 .DS_Store
 xcodebuild.log
+config.json
+jarvis_helper.log
+__pycache__/

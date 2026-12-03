@@ -55,6 +55,14 @@
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Jarvis connects to your Meta glasses over Bluetooth to read their motion sensors.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Jarvis sends text and commands to the Jarvis helper on your laptop over the local network.</string>
+	<!-- The helper is reached by plain ws:// on the local network only. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Jarvis listens through the glasses microphone to check that audio arrives.</string>
 	<key>UIBackgroundModes</key>

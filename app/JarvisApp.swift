@@ -5,6 +5,7 @@ import SwiftUI
 struct JarvisApp: App {
   @StateObject private var glasses = GlassesSession()
   @StateObject private var mic = MicMonitor()
+  @StateObject private var bridge = Bridge()
   /// Set when the SDK cannot read its settings from Info.plist.
   private let configureError: String?
 
@@ -19,15 +20,20 @@ struct JarvisApp: App {
 
   var body: some Scene {
     WindowGroup {
-      SensorsScreen(glasses: glasses, mic: mic)
-        .onAppear {
-          if let configureError {
-            glasses.lastError = configureError
-          } else {
-            glasses.begin()
-          }
+      TabView {
+        SensorsScreen(glasses: glasses, mic: mic)
+          .tabItem { Label("Glasses", systemImage: "eyeglasses") }
+        LaptopScreen(bridge: bridge)
+          .tabItem { Label("Laptop", systemImage: "laptopcomputer") }
+      }
+      .onAppear {
+        if let configureError {
+          glasses.lastError = configureError
+        } else {
+          glasses.begin()
         }
-        .onOpenURL { glasses.handle(url: $0) }
+      }
+      .onOpenURL { glasses.handle(url: $0) }
     }
   }
 }
