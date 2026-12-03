@@ -27,6 +27,8 @@ final class VoiceCapture: ObservableObject {
   private let engine = AVAudioEngine()
   private var pump: Task<Void, Never>?
   private var isFinishing = false
+  /// True once the open microphone has delivered any audio.
+  private var gotAudio = false
   private weak var bridge: Bridge?
 
   // MARK: Recording
@@ -72,8 +74,12 @@ final class VoiceCapture: ObservableObject {
 
   /// Lets go of the microphone, so the glasses go back to normal audio.
   func close() {
-    engine.inputNode.removeTap(onBus: 0)
-    engine.stop()
+    // Touch the engine only if it was opened: asking for its input before the
+    // audio session is set up fixes it to the wrong microphone format.
+    if isOpen {
+      engine.inputNode.removeTap(onBus: 0)
+      engine.stop()
+    }
     pump?.cancel()
     pump = nil
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -99,13 +105,12 @@ final class VoiceCapture: ObservableObject {
     isBluetoothInput = input?.portType == .bluetoothHFP
 
     let node = engine.inputNode
-    let format = node.outputFormat(forBus: 0)
+    let format = node.inputFormat(forBus: 0)
     guard
       format.sampleRate > 0, format.channelCount > 0,
       // What the laptop expects: 16 kHz, one channel, signed 16-bit.
       let target = AVAudioFormat(
-        commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
-      let converter = AVAudioConverter(from: format, to: target)
+        commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)
     else {
       throw NSError(
         domain: "Jarvis", code: 1,
@@ -115,10 +120,17 @@ final class VoiceCapture: ObservableObject {
     // The tap runs on the audio thread. It only converts and hands the audio
     // over; this stream carries it to the main thread in the order recorded.
     let (stream, feed) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(200))
+    // Touched only on the audio thread. Built from the first buffer, so it
+    // always matches the format the microphone really delivers.
+    var converter: AVAudioConverter?
     node.removeTap(onBus: 0)
     node.installTap(
-      onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 10), format: format
+      onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 10), format: nil
     ) { buffer, _ in
+      if converter == nil || converter?.inputFormat != buffer.format {
+        converter = AVAudioConverter(from: buffer.format, to: target)
+      }
+      guard let converter else { return }
       if let pcm = Self.convert(buffer, with: converter, to: target) { feed.yield(pcm) }
     }
     pump = Task { [weak self] in
@@ -127,9 +139,16 @@ final class VoiceCapture: ObservableObject {
     engine.prepare()
     try engine.start()
     isOpen = true
+    gotAudio = false
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(2))
+      guard let self, self.isOpen, !self.gotAudio else { return }
+      self.lastError = "The microphone is open but no audio is arriving."
+    }
   }
 
   private func received(_ pcm: Data) {
+    gotAudio = true
     levelDb = Self.levelDb(of: pcm)
     guard isRecording else { return }
     bridge?.sendAudioChunk(pcm)
