@@ -33,6 +33,8 @@ final class GlassesSession: ObservableObject {
   @Published var lastError: String?
   @Published var isConnected = false
   @Published var useMock = false
+  /// One line per pair of glasses the SDK knows about: name, link, fit to wear.
+  @Published var deviceLines: [String] = []
 
   // MARK: Private state
 
@@ -47,6 +49,11 @@ final class GlassesSession: ObservableObject {
   private var sampleTask: Task<Void, Never>?
   private var motionTokens: [Any] = []
   private var registrationTask: Task<Void, Never>?
+  private var devicesTask: Task<Void, Never>?
+  private var deviceTokens: [Any] = []
+  private var deviceInfo: [String: String] = [:]
+  /// Waits for glasses to become reachable before a session is made.
+  private var connectTask: Task<Void, Never>?
 
   // MARK: Setup and registration
 
@@ -60,6 +67,37 @@ final class GlassesSession: ObservableObject {
         if case .registered = state { self.isRegistered = true } else { self.isRegistered = false }
       }
     }
+    devicesTask = Task { [weak self] in
+      for await identifiers in Wearables.shared.devicesStream() {
+        self?.devicesChanged(identifiers)
+      }
+    }
+  }
+
+  /// Rebuilds the list of known glasses and listens to each one's state.
+  private func devicesChanged(_ identifiers: [DeviceIdentifier]) {
+    deviceTokens = []
+    deviceInfo = [:]
+    for identifier in identifiers {
+      guard let device = Wearables.shared.deviceForIdentifier(identifier) else { continue }
+      let name = device.nameOrId()
+      deviceInfo[name] = "state not reported yet"
+      deviceTokens.append(
+        device.addDeviceStateListener { [weak self] state in
+          let line =
+            "link \(state.linkState) · \(state.compatibility) · \(state.donState) · "
+            + "battery \(state.batteryLevel)"
+          Task { @MainActor in
+            self?.deviceInfo[name] = line
+            self?.publishDevices()
+          }
+        })
+    }
+    publishDevices()
+  }
+
+  private func publishDevices() {
+    deviceLines = deviceInfo.keys.sorted().map { "\($0): \(deviceInfo[$0] ?? "")" }
   }
 
   /// Opens the Meta AI app so the user can approve Jarvis.
@@ -90,16 +128,50 @@ final class GlassesSession: ObservableObject {
 
   // MARK: Session
 
+  /// Starts a session. If no glasses are reachable yet, waits up to 30 seconds
+  /// for them, because the device list fills in a moment after launch.
   func connect() {
     disconnect()
     lastError = nil
     rateIndex = 0
+    isConnected = true
+    sessionState = "looking for glasses"
+    let selector = AutoDeviceSelector(wearables: Wearables.shared)
+    connectTask = Task { [weak self] in
+      let found = await Self.waitForDevice(selector, seconds: 30)
+      guard !Task.isCancelled, let self else { return }
+      if found {
+        self.startSession(selector)
+      } else {
+        self.disconnect()
+        self.lastError =
+          "No glasses reachable after 30 s. Check the Glasses found list above: "
+          + "it must show your glasses with a connected link."
+      }
+    }
+  }
+
+  private static func waitForDevice(_ selector: AutoDeviceSelector, seconds: Double) async -> Bool {
+    if selector.activeDevice != nil { return true }
+    return await withTaskGroup(of: Bool.self) { group in
+      group.addTask {
+        for await device in selector.activeDeviceStream() where device != nil { return true }
+        return false
+      }
+      group.addTask {
+        try? await Task.sleep(for: .seconds(seconds))
+        return false
+      }
+      let first = await group.next() ?? false
+      group.cancelAll()
+      return first
+    }
+  }
+
+  private func startSession(_ selector: AutoDeviceSelector) {
     do {
-      let session = try Wearables.shared.createSession(
-        deviceSelector: AutoDeviceSelector(wearables: Wearables.shared)
-      )
+      let session = try Wearables.shared.createSession(deviceSelector: selector)
       self.session = session
-      isConnected = true
 
       // Subscribe before start() so the first state change is not missed.
       let states = session.stateStream()
@@ -116,12 +188,14 @@ final class GlassesSession: ObservableObject {
       ]
       try session.start()
     } catch {
-      lastError = "Connect: \(error.localizedDescription)"
       disconnect()
+      lastError = "Connect: \(error.localizedDescription)"
     }
   }
 
   func disconnect() {
+    connectTask?.cancel()
+    connectTask = nil
     detachMotion()
     sessionTasks.forEach { $0.cancel() }
     sessionTasks = []

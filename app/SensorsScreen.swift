@@ -17,6 +17,16 @@ struct SensorsScreen: View {
           row("Motion", glasses.motionState)
         }
 
+        Section("Glasses found") {
+          if glasses.deviceLines.isEmpty {
+            Text("None. Register with Meta AI, and wear the glasses with Developer Mode on.")
+              .foregroundStyle(.secondary)
+          }
+          ForEach(glasses.deviceLines, id: \.self) { line in
+            Text(line).font(.footnote)
+          }
+        }
+
         Section("Sample rate") {
           row("Requested", glasses.requestedHz.map { "\($0) Hz" } ?? "-")
           row("Measured", String(format: "%.1f Hz", glasses.measuredHz))
