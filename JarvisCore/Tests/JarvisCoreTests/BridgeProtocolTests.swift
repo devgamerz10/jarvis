@@ -58,6 +58,39 @@ final class BridgeProtocolTests: XCTestCase {
     XCTAssertEqual(pong?.t, 1234.5)
   }
 
+  func testAudioMessages() {
+    let start = fields(BridgeProtocol.audioStart(lang: "gu"))
+    XCTAssertEqual(start["type"] as? String, "audio_start")
+    XCTAssertEqual(start["rate"] as? Int, 16000)
+    XCTAssertEqual(start["channels"] as? Int, 1)
+    XCTAssertEqual(start["format"] as? String, "s16le")
+    XCTAssertEqual(start["lang"] as? String, "gu")
+
+    let chunk = fields(BridgeProtocol.audioChunk(seq: 3, Data([1, 0, 255, 127])))
+    XCTAssertEqual(chunk["type"] as? String, "audio_chunk")
+    XCTAssertEqual(chunk["seq"] as? Int, 3)
+    XCTAssertEqual(Data(base64Encoded: chunk["b64"] as? String ?? ""), Data([1, 0, 255, 127]))
+
+    let end = fields(BridgeProtocol.audioEnd(id: 9, enter: true))
+    XCTAssertEqual(end["type"] as? String, "audio_end")
+    XCTAssertEqual(end["id"] as? Int, 9)
+    XCTAssertEqual(end["enter"] as? Bool, true)
+  }
+
+  func testTranscriptReply() {
+    let raw = #"{"type":"transcript","ref":9,"status":"typed","lang":"gu","text":"આ ફાઇલ","seconds":0.4}"#
+    let reply = BridgeReply.parse(raw)
+    XCTAssertEqual(reply?.type, "transcript")
+    XCTAssertEqual(reply?.status, "typed")
+    XCTAssertEqual(reply?.text, "આ ફાઇલ")
+    XCTAssertEqual(reply?.seconds, 0.4)
+  }
+
+  func testHelloReplyListsSpeechLanguages() {
+    let reply = BridgeReply.parse(#"{"type":"ack","status":"ok","stt":["gu","hi","en"]}"#)
+    XCTAssertEqual(reply?.stt, ["gu", "hi", "en"])
+  }
+
   func testAckWithNullRef() {
     let reply = BridgeReply.parse(#"{"type":"ack","ref":null,"status":"ok"}"#)
     XCTAssertEqual(reply?.status, "ok")

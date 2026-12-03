@@ -8,3 +8,6 @@ xcodebuild.log
 config.json
 jarvis_helper.log
 __pycache__/
+models/
+windows/stt_libs/
+jarvis_stt.log

@@ -1,3 +1,4 @@
+import base64
 """Tests for the Windows helper's protocol and key-event logic.
 
 They use a fake typer, so nothing is typed and they also run on Linux.
@@ -260,18 +261,112 @@ class Messages(unittest.TestCase):
             self.assertEqual(replies[0]["status"], "bad_text")
         self.assertEqual(typer.calls, [])
 
-    def test_audio_is_answered_as_unsupported_and_out_of_order_chunks_are_harmless(self):
-        helper, typer = make()
-        session = authed(helper)
-        self.assertEqual(send(helper, session, {"type": "audio_chunk", "seq": 9, "b64": "AA=="}), ([], False))
-        replies, _ = send(helper, session, {"type": "audio_start", "rate": 16000})
-        self.assertEqual(replies[0]["status"], "audio_unsupported")
-        self.assertEqual(typer.calls, [])
-
     def test_ping(self):
         helper, _ = make()
         replies, _ = send(helper, authed(helper), {"type": "ping", "t": 123})
         self.assertEqual(replies, [{"type": "pong", "t": 123}])
+
+
+class FakeSpeech:
+    langs = ["gu", "hi", "en"]
+    status = "ready"
+
+    def __init__(self, text="આ ફાઇલ ઠીક કર"):
+        self.text = text
+        self.heard = []
+
+    def transcribe(self, pcm, lang):
+        if lang not in self.langs:
+            raise RuntimeError("no model")
+        self.heard.append((pcm, lang))
+        return self.text, 0.2
+
+
+def speak(helper, session, pcm=b"\x01\x00" * 800, lang="gu", **end):
+    send(helper, session, {"type": "audio_start", "rate": 16000, "channels": 1,
+                           "format": "s16le", "lang": lang})
+    half = len(pcm) // 2
+    for seq, part in enumerate((pcm[:half], pcm[half:])):
+        send(helper, session, {"type": "audio_chunk", "seq": seq,
+                               "b64": base64.b64encode(part).decode()})
+    replies, _ = send(helper, session, {"type": "audio_end", "id": 7, **end})
+    return replies[0]
+
+
+class Voice(unittest.TestCase):
+    def make(self, text="આ ફાઇલ ઠીક કર"):
+        helper, typer = make()
+        helper.speech = FakeSpeech(text)
+        helper.config["voice_phrases"] = {"jarvis send": "send"}
+        return helper, typer, authed(helper)
+
+    def test_recording_is_joined_transcribed_and_typed(self):
+        helper, typer, session = self.make()
+        reply = speak(helper, session, pcm=b"\x01\x00\x02\x00" * 400)
+        self.assertEqual(helper.speech.heard, [(b"\x01\x00\x02\x00" * 400, "gu")])
+        self.assertEqual(typer.calls, [("text", "આ ફાઇલ ઠીક કર ", "unicode")])
+        self.assertEqual((reply["type"], reply["status"], reply["text"], reply["ref"]),
+                         ("transcript", "typed", "આ ફાઇલ ઠીક કર", 7))
+
+    def test_enter_is_pressed_when_asked(self):
+        helper, typer, session = self.make("run the tests")
+        speak(helper, session, lang="en", enter=True)
+        self.assertEqual(typer.calls[-1], ("key", "Enter"))
+
+    def test_spoken_command_phrase_runs_the_command(self):
+        helper, typer, session = self.make("Jarvis, send.")
+        reply = speak(helper, session, lang="en")
+        self.assertEqual(typer.calls, [("key", "Enter")])
+        self.assertEqual(reply["command"], "send")
+
+    def test_silence_types_nothing(self):
+        helper, typer, session = self.make("  ")
+        self.assertEqual(speak(helper, session)["status"], "empty")
+        self.assertEqual(typer.calls, [])
+
+    def test_paused_types_nothing_and_does_not_transcribe(self):
+        helper, typer, session = self.make()
+        helper.paused = True
+        self.assertEqual(speak(helper, session)["status"], "paused")
+        self.assertEqual((typer.calls, helper.speech.heard), ([], []))
+
+    def test_no_speech_program(self):
+        helper, typer, session = self.make()
+        helper.speech = None
+        self.assertEqual(speak(helper, session)["status"], "stt_unavailable")
+        self.assertEqual(typer.calls, [])
+
+    def test_stray_chunk_bad_base64_and_end_without_start_are_harmless(self):
+        helper, typer, session = self.make()
+        self.assertEqual(send(helper, session, {"type": "audio_chunk", "seq": 9, "b64": "AA=="}), ([], False))
+        replies, _ = send(helper, session, {"type": "audio_end"})
+        self.assertEqual(replies[0]["status"], "no_audio")
+        send(helper, session, {"type": "audio_start", "lang": "gu"})
+        send(helper, session, {"type": "audio_chunk", "seq": 0, "b64": "not base64!"})
+        send(helper, session, {"type": "audio_chunk", "seq": 1, "b64": 5})
+        replies, _ = send(helper, session, {"type": "audio_end"})
+        self.assertEqual(helper.speech.heard, [(b"", "gu")])
+
+    def test_wrong_format_or_language_is_refused(self):
+        helper, typer, session = self.make()
+        for bad in ({"rate": 8000}, {"lang": "fr"}, {"format": "f32"}, {"channels": 2}):
+            replies, _ = send(helper, session, {"type": "audio_start", **bad})
+            self.assertEqual(replies[0]["status"], "bad_audio", bad)
+
+    def test_recording_is_capped(self):
+        helper, typer, session = self.make()
+        send(helper, session, {"type": "audio_start", "lang": "gu"})
+        chunk = base64.b64encode(b"\x00" * 600_000).decode()
+        for seq in range(8):
+            send(helper, session, {"type": "audio_chunk", "seq": seq, "b64": chunk})
+        send(helper, session, {"type": "audio_end"})
+        self.assertEqual(len(helper.speech.heard[0][0]), jh.MAX_AUDIO_BYTES)
+
+    def test_hello_lists_speech_languages(self):
+        helper, typer = make()
+        helper.speech = FakeSpeech()
+        replies, _ = send(helper, {}, {"type": "hello", "token": "secret-token"})
+        self.assertEqual(replies[0]["stt"], ["gu", "hi", "en"])
 
 
 class Network(unittest.TestCase):

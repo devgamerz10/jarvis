@@ -14,6 +14,18 @@ final class Bridge: ObservableObject {
   @Published var latencyMs: Double?
   /// What the helper said about the last thing sent, e.g. "typed" or "paused".
   @Published var lastResult = "-"
+  /// Languages the laptop can turn from speech into text ("gu", "hi", "en").
+  @Published var speechLangs: [String] = []
+  /// What the laptop heard, newest first.
+  @Published var transcripts: [Transcript] = []
+  /// True from the end of a recording until the laptop answers.
+  @Published var isTranscribing = false
+
+  struct Transcript: Identifiable {
+    let id = UUID()
+    let text: String
+    let detail: String
+  }
 
   private let defaults = UserDefaults.standard
   private var token: String?
@@ -21,6 +33,10 @@ final class Bridge: ObservableObject {
   private var loop: Task<Void, Never>?
   private var pinger: Task<Void, Never>?
   private var nextId = 1
+  private var nextChunk = 0
+  /// The last queued send. Each send waits for the one before it, so audio
+  /// chunks reach the laptop in the order they were recorded.
+  private var lastSend: Task<Void, Never>?
   /// True while the user wants the link up, so a drop triggers a reconnect.
   private var wanted = false
 
@@ -99,6 +115,7 @@ final class Bridge: ObservableObject {
     socket?.cancel(with: .goingAway, reason: nil)
     socket = nil
     isConnected = false
+    isTranscribing = false
     latencyMs = nil
     self.status = status
   }
@@ -124,14 +141,28 @@ final class Bridge: ObservableObject {
       token = newToken
       isPaired = true
       defaults.set(newToken, forKey: "bridge.token")
+      speechLangs = reply.stt ?? []
       becameConnected()
     case "pong":
       if let sent = reply.t {
         latencyMs = Date().timeIntervalSince1970 * 1000 - sent
       }
+    case "transcript":
+      isTranscribing = false
+      let heard = reply.text ?? ""
+      let took = reply.seconds.map { String(format: "%.1f s", $0) } ?? ""
+      let outcome = reply.status ?? "?"
+      lastResult = outcome
+      transcripts.insert(
+        Transcript(
+          text: heard.isEmpty ? "(nothing heard)" : heard,
+          detail: [outcome, took].filter { !$0.isEmpty }.joined(separator: " · ")),
+        at: 0)
+      if transcripts.count > 30 { transcripts.removeLast() }
     case "ack":
       switch reply.status {
       case "ok" where !isConnected:
+        speechLangs = reply.stt ?? []
         becameConnected()
       case "bad_token":
         // The laptop no longer knows this phone. Pair again.
@@ -176,6 +207,24 @@ final class Bridge: ObservableObject {
     send(BridgeProtocol.command(id: takeId(), name: name, confidence: confidence))
   }
 
+  // Voice: start, chunks of 16 kHz mono 16-bit audio, then end.
+
+  func sendAudioStart(lang: String) {
+    nextChunk = 0
+    send(BridgeProtocol.audioStart(lang: lang))
+  }
+
+  func sendAudioChunk(_ pcm: Data) {
+    send(BridgeProtocol.audioChunk(seq: nextChunk, pcm))
+    nextChunk += 1
+  }
+
+  func sendAudioEnd(enter: Bool) {
+    guard isConnected else { return }
+    isTranscribing = true
+    send(BridgeProtocol.audioEnd(id: takeId(), enter: enter))
+  }
+
   private func takeId() -> Int {
     defer { nextId += 1 }
     return nextId
@@ -186,11 +235,14 @@ final class Bridge: ObservableObject {
       lastResult = "not sent, laptop not connected"
       return
     }
-    Task { [weak self] in
+    let previous = lastSend
+    lastSend = Task { [weak self] in
+      await previous?.value
       do {
         try await socket.send(.string(message))
       } catch {
-        self?.dropped(error.localizedDescription)
+        // Only the socket still in use may report a drop.
+        if self?.socket === socket { self?.dropped(error.localizedDescription) }
       }
     }
   }

@@ -1,7 +1,9 @@
 """Jarvis Windows helper.
 
-Receives text, keys and commands from the Jarvis phone app over a WebSocket on
-the local network and types them into whatever window is active.
+Receives text, keys, commands and speech from the Jarvis phone app over a
+WebSocket on the local network and types into whatever window is active.
+Speech is turned into text on this laptop by jarvis_stt.py (see "stt" in
+config.json); nothing leaves the local network.
 
 Run:      python jarvis_helper.py            (tray icon)
           python jarvis_helper.py --pair     (tray icon, and print a pairing code now)
@@ -14,6 +16,7 @@ port to the internet: whoever holds the token can type on this laptop.
 """
 
 import asyncio
+import base64
 import ctypes
 import hmac
 import ipaddress
@@ -22,6 +25,7 @@ import logging
 import os
 import secrets
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -33,6 +37,8 @@ CONFIG_PATH = HERE / "config.json"
 LOG_PATH = HERE / "jarvis_helper.log"
 MAX_TEXT = 10_000          # longest text typed from one message
 CHAR_DELAY_S = 0.025       # pause after each typed character; Notepad garbles text below ~0.02
+MAX_AUDIO_BYTES = 90 * 32000   # longest recording: 90 s of 16 kHz 16-bit mono
+VOICE_LANGS = ("gu", "hi", "en")
 MAX_BAD_CODES = 5          # wrong pairing codes before the code is thrown away
 CODE_LIFETIME_S = 300      # a pairing code works for five minutes
 
@@ -40,6 +46,16 @@ log = logging.getLogger("jarvis")
 
 # What each silent or spoken command does. The phone can replace these with a
 # "config" message, and config.json "commands" overrides both.
+# Where the speech models live. "python" is the Gujarati dictation project's
+# own Python, which already has the speech libraries installed.
+DEFAULT_STT = {
+    "python": r"D:\GUJU\.venv\Scripts\python.exe",
+    "guju": r"D:\GUJU",
+    "parakeet": str(HERE.parent / "models" / "parakeet-tdt-0.6b-v3"),
+}
+# Saying exactly one of these runs the command instead of typing the words.
+DEFAULT_VOICE_PHRASES = {"jarvis send": "send", "jarvis stop": "stop", "jarvis enter": "send"}
+
 DEFAULT_COMMANDS = {
     "haan": [{"type": "text", "text": "y"}, {"type": "key", "key": "Enter"}],
     "yes": [{"type": "text", "text": "y"}, {"type": "key", "key": "Enter"}],
@@ -243,7 +259,8 @@ class Typer:
 
 def load_config(path=CONFIG_PATH):
     config = {"port": 8765, "token": "", "typing_method": "unicode",
-              "commands": {}, "phone_commands": {}}
+              "commands": {}, "phone_commands": {},
+              "stt": dict(DEFAULT_STT), "voice_phrases": dict(DEFAULT_VOICE_PHRASES)}
     try:
         saved = json.loads(Path(path).read_text(encoding="utf-8"))
         if isinstance(saved, dict):
@@ -256,6 +273,10 @@ def load_config(path=CONFIG_PATH):
         config["token"] = secrets.token_hex(16)
     if config["typing_method"] not in ("unicode", "paste"):
         config["typing_method"] = "unicode"
+    if not isinstance(config["stt"], dict):
+        config["stt"] = dict(DEFAULT_STT)
+    if not isinstance(config["voice_phrases"], dict):
+        config["voice_phrases"] = dict(DEFAULT_VOICE_PHRASES)
     return config
 
 
@@ -288,16 +309,79 @@ def clean_actions(actions):
     return cleaned
 
 
+# -------------------------------------------------------------------- speech
+
+class Speech:
+    """Runs jarvis_stt.py as a separate program and asks it for transcripts.
+
+    It is a separate program because the speech models need the Gujarati
+    project's Python and libraries, while this helper runs on plain Python.
+    """
+
+    def __init__(self, settings):
+        self.settings = settings
+        self.langs = []
+        self.status = "starting"
+        self.process = None
+        self._lock = threading.Lock()
+
+    def start(self):
+        """Loads the models (about a minute). Call from a background thread."""
+        python = self.settings.get("python", "")
+        if not Path(python).is_file():
+            self.status = f"off: {python} not found"
+            log.warning("speech is %s", self.status)
+            return
+        try:
+            self.process = subprocess.Popen(
+                [python, "-u", str(HERE / "jarvis_stt.py"),
+                 self.settings.get("guju", ""), self.settings.get("parakeet", "")],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=open(HERE / "jarvis_stt.log", "w", encoding="utf-8"),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            ready = json.loads(self.process.stdout.readline() or b"{}")
+        except (OSError, ValueError) as error:
+            self.status = f"off: {error}"
+            log.warning("speech is %s", self.status)
+            return
+        self.langs = [lang for lang in ready.get("langs", []) if lang in VOICE_LANGS]
+        self.status = "ready" if self.langs else "off: no model loaded, see jarvis_stt.log"
+        log.info("speech %s, languages: %s, problems: %s",
+                 self.status, ", ".join(self.langs) or "none", ready.get("errors") or "none")
+
+    def transcribe(self, pcm, lang):
+        """16 kHz mono 16-bit audio -> (text, seconds). Raises RuntimeError."""
+        if lang not in self.langs:
+            raise RuntimeError(f"speech for {lang!r} is not available ({self.status})")
+        with self._lock:
+            try:
+                header = json.dumps({"lang": lang, "bytes": len(pcm)}).encode() + b"\n"
+                self.process.stdin.write(header + pcm)
+                self.process.stdin.flush()
+                answer = json.loads(self.process.stdout.readline() or b"{}")
+            except (OSError, ValueError) as error:
+                self.langs, self.status = [], f"off: speech program stopped ({error})"
+                raise RuntimeError(self.status) from error
+        if "text" not in answer:
+            raise RuntimeError(answer.get("error", "speech program gave no answer"))
+        return answer["text"], answer.get("seconds", 0)
+
+    def stop(self):
+        if self.process:
+            self.process.kill()
+
+
 # ------------------------------------------------------------------ protocol
 
 class Helper:
     """All helper state plus the handling of one message. No network code here,
     so the tests can drive it with plain strings and a fake typer."""
 
-    def __init__(self, config, typer, save=lambda config: None):
+    def __init__(self, config, typer, save=lambda config: None, speech=None):
         self.config = config
         self.typer = typer
         self.save = save
+        self.speech = speech
         self.paused = False
         self.clients = 0
         self.pair_code = None
@@ -344,6 +428,39 @@ class Helper:
                 return "blocked"
         return "typed"
 
+    # Voice -----------------------------------------------------------------
+
+    def heard(self, pcm, lang, enter, ref):
+        """Turns one recording into text and types it. Returns the reply."""
+        reply = {"type": "transcript", "ref": ref, "lang": lang, "text": "", "seconds": 0}
+        if self.paused:
+            return {**reply, "status": "paused"}
+        if not self.speech:
+            return {**reply, "status": "stt_unavailable"}
+        try:
+            text, seconds = self.speech.transcribe(pcm, lang)
+        except RuntimeError as error:
+            log.warning("speech failed: %s", error)
+            return {**reply, "status": "stt_unavailable", "error": str(error)}
+        text = " ".join(text.split())
+        reply.update(text=text, seconds=seconds)
+        if not text:
+            log.info("voice (%s, %.1f s of audio): nothing heard", lang, len(pcm) / 32000)
+            return {**reply, "status": "empty"}
+        phrases = self.config.get("voice_phrases") or {}
+        spoken = "".join(ch for ch in text.lower() if ch.isalnum() or ch == " ").strip()
+        command = phrases.get(spoken) if isinstance(phrases, dict) else None
+        actions = self.actions_for(command) if isinstance(command, str) else None
+        if actions is None:
+            command = None
+            actions = [{"type": "text", "text": text + " "}]
+            if enter:
+                actions.append({"type": "key", "key": "Enter"})
+        status = self.run_actions(actions)
+        log.info("voice (%s, %.1f s of audio, %.2f s to read) %r%s: %s", lang, len(pcm) / 32000,
+                 seconds, text, f" -> command {command}" if command else "", status)
+        return {**reply, "status": status, "command": command}
+
     # Messages --------------------------------------------------------------
 
     def handle(self, session, raw):
@@ -369,11 +486,13 @@ class Helper:
             if kind == "hello" and isinstance(message.get("token"), str) and \
                     hmac.compare_digest(message["token"], self.config["token"]):
                 session["authed"] = True
-                return [ack("ok", version=VERSION, paused=self.paused)], False
+                return [ack("ok", version=VERSION, paused=self.paused,
+                            stt=self.speech.langs if self.speech else [])], False
             if kind == "pair" and self._check_code(message.get("code", "")):
                 session["authed"] = True
                 log.info("paired a new phone")
-                return [{"type": "paired", "token": self.config["token"], "version": VERSION}], False
+                return [{"type": "paired", "token": self.config["token"], "version": VERSION,
+                         "stt": self.speech.langs if self.speech else []}], False
             status = "bad_code" if kind == "pair" else "bad_token"
             log.warning("rejected connection: %s", status)
             return [ack(status)], True
@@ -424,9 +543,34 @@ class Helper:
             log.info("%s: %s", what, status)
             return [ack(status)], False
 
-        if kind in ("audio_start", "audio_chunk", "audio_end"):
-            # Voice mode (speech-to-text on the laptop) is Phase 2.
-            return ([ack("audio_unsupported")] if kind != "audio_chunk" else []), False
+        if kind == "audio_start":
+            lang = message.get("lang", "gu")
+            if message.get("rate", 16000) != 16000 or message.get("channels", 1) != 1 \
+                    or message.get("format", "s16le") != "s16le" or lang not in VOICE_LANGS:
+                session.pop("audio", None)
+                return [ack("bad_audio")], False
+            session["audio"] = bytearray()
+            session["audio_lang"] = lang
+            return [], False
+
+        if kind == "audio_chunk":
+            # Chunks arrive in order on one connection; a chunk with no
+            # recording open is dropped. No reply, to keep the stream light.
+            audio = session.get("audio")
+            if audio is not None and len(audio) < MAX_AUDIO_BYTES:
+                try:
+                    audio.extend(base64.b64decode(message.get("b64", ""), validate=True))
+                except (ValueError, TypeError):
+                    pass
+            return [], False
+
+        if kind == "audio_end":
+            audio = session.pop("audio", None)
+            lang = session.pop("audio_lang", "gu")
+            if audio is None:
+                return [ack("no_audio")], False
+            return [self.heard(bytes(audio[:MAX_AUDIO_BYTES]), lang,
+                               message.get("enter") is True, ref)], False
 
         return [ack("unknown_type")], False
 
@@ -549,6 +693,9 @@ def run_tray(helper, quit_all):
         pystray.MenuItem(
             lambda item: "Phone connected" if helper.clients else "Phone not connected",
             None, enabled=False),
+        pystray.MenuItem(
+            lambda item: f"Speech: {helper.speech.status}" if helper.speech else "Speech: off",
+            None, enabled=False),
         pystray.MenuItem("Pause Jarvis", toggle_pause, checked=lambda item: helper.paused),
         pystray.MenuItem("Typing method", pystray.Menu(
             pystray.MenuItem("Type Unicode", set_method("unicode"), radio=True,
@@ -568,7 +715,9 @@ def main():
         handlers=[logging.FileHandler(LOG_PATH, encoding="utf-8"), logging.StreamHandler()])
     config = load_config()
     save_config(config)
-    helper = Helper(config, Typer(), save_config)
+    speech = Speech(config["stt"])
+    helper = Helper(config, Typer(), save_config, speech)
+    threading.Thread(target=speech.start, daemon=True).start()
 
     loop = asyncio.new_event_loop()
     stop = asyncio.Event()
@@ -582,6 +731,7 @@ def main():
             os._exit(1)
 
     def quit_all():
+        speech.stop()
         loop.call_soon_threadsafe(stop.set)
 
     server = threading.Thread(target=run_server, daemon=True)
