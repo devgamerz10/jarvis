@@ -55,6 +55,8 @@
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Jarvis connects to your Meta glasses over Bluetooth to read their motion sensors.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Jarvis listens through the glasses microphone to check that audio arrives.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>

@@ -3,6 +3,7 @@ import SwiftUI
 /// Phase 0 screen: is the glasses' motion stream arriving, and how fast?
 struct SensorsScreen: View {
   @ObservedObject var glasses: GlassesSession
+  @ObservedObject var mic: MicMonitor
 
   /// Phase 0 passes when the stream stays unbroken for this long.
   private let passSeconds = 120.0
@@ -38,6 +39,24 @@ struct SensorsScreen: View {
           row("Accel (m/s²)", vector(glasses.accel))
           row("Gyro (rad/s)", vector(glasses.gyro))
           row("Orientation (w x y z)", quaternion(glasses.orientation))
+        }
+
+        Section {
+          row("Input", mic.inputName)
+          row("Bluetooth mic", mic.isRunning ? (mic.isBluetoothInput ? "yes" : "no, phone mic") : "-")
+          row("Reported rate", mic.isRunning ? String(format: "%.0f Hz", mic.formatHz) : "-")
+          row("Measured rate", mic.isRunning ? String(format: "%.0f Hz", mic.measuredHz) : "-")
+          row("Level", mic.isRunning ? String(format: "%.0f dB", mic.levelDb) : "-")
+          if let error = mic.lastError {
+            Text(error).foregroundStyle(.red)
+          }
+          Button(mic.isRunning ? "Stop mic test" : "Start mic test") {
+            if mic.isRunning { mic.stop() } else { mic.start() }
+          }
+        } header: {
+          Text("Glasses microphone")
+        } footer: {
+          Text("Speak with the glasses on. Input should name the glasses and Level should move.")
         }
 
         if let error = glasses.lastError {

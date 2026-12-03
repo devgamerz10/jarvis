@@ -11,16 +11,11 @@ brew install xcodegen
 xcodegen generate
 
 # Signing is off on purpose: Sideloadly signs the app when it is installed.
+# The full log goes to a file; the console gets the lines worth reading.
+# PIPESTATUS keeps xcodebuild's own exit code, so a failed build fails the job.
 set +e
-xcodebuild build \
-  -project Jarvis.xcodeproj \
-  -scheme Jarvis \
-  -configuration Release \
-  -destination 'generic/platform=iOS' \
-  -derivedDataPath build \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-  > xcodebuild.log 2>&1
-status=$?
+xcodebuild build   -project Jarvis.xcodeproj   -scheme Jarvis   -configuration Release   -destination 'generic/platform=iOS'   -derivedDataPath build   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""   OTHER_SWIFT_FLAGS='-Xfrontend -warn-long-expression-type-checking=500 -Xfrontend -warn-long-function-bodies=1000'   2>&1 | tee xcodebuild.log   | grep --line-buffered -E "^(Resolve|Fetching|Computing|Checking out|SwiftCompile|SwiftDriver|CompileSwift|Ld|GenerateDSYM|CopySwiftLibs|ProcessXCFramework|ExtractAppIntents|Strip|Copy) |error:|warning:|BUILD "   | cut -c1-200
+status=${PIPESTATUS[0]}
 set -e
 
 if [ "$status" -ne 0 ]; then
@@ -28,8 +23,6 @@ if [ "$status" -ne 0 ]; then
   grep -n -A8 "error:" xcodebuild.log | head -300 || tail -100 xcodebuild.log
   exit "$status"
 fi
-grep -E "warning:" xcodebuild.log | sort -u | head -40 || true
-grep "BUILD SUCCEEDED" xcodebuild.log
 
 app=build/Build/Products/Release-iphoneos/Jarvis.app
 test -f "$app/Jarvis" || { echo "App executable is missing"; exit 1; }
