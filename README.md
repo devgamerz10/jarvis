@@ -108,3 +108,33 @@ project.yml          XcodeGen spec that CI turns into the Xcode project
 ci/                  build and test scripts run by GitHub Actions
 docs/                brief, design, plan
 ```
+
+## Voice typing (Phase 2)
+
+Speak into the glasses and the laptop types what you said.
+
+1. Start the helper on the laptop (`python windows\jarvis_helper.py`). It loads the
+   speech models in the background, which takes about a minute. The tray menu shows
+   **Speech: ready** when it is done.
+2. On the phone, open the **Voice** tab, pick the language, click into a window on
+   the laptop, tap **Start talking**, speak, and tap **Stop and type**.
+
+How it works: the phone sends the glasses' microphone audio to the helper over
+Wi-Fi. The helper passes it to `windows\jarvis_stt.py`, which runs two models on
+the laptop. Nothing goes to the internet.
+
+| Language | Model | Where it comes from |
+|---|---|---|
+| Gujarati, Hindi | AI4Bharat IndicConformer 600M | `D:\GUJU` (its Python and its model files) |
+| English | NVIDIA Parakeet TDT 0.6B v3 | `models\parakeet-tdt-0.6b-v3`, copied from the Hey Nixi install |
+
+`models\` and `windows\stt_libs\` are not in git. To set them up again: copy the
+Parakeet folder from Hey Nixi, and run
+`python -m pip install --no-deps --target windows\stt_libs onnx-asr`.
+The paths are under `"stt"` in `windows\config.json`.
+
+Saying exactly "jarvis send" (in English mode) presses Enter instead of typing the
+words. The phrases are under `"voice_phrases"` in `windows\config.json`.
+
+Do not run `D:\GUJU\START.bat` at the same time: both load models onto the same
+8 GB graphics card.

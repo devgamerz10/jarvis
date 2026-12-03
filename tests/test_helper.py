@@ -112,7 +112,7 @@ class Auth(unittest.TestCase):
         helper, _ = make()
         code = helper.new_pair_code()
         replies, close = send(helper, {}, {"type": "pair", "code": code})
-        self.assertEqual(replies[0], {"type": "paired", "token": "secret-token", "version": 1})
+        self.assertEqual(replies[0], {"type": "paired", "token": "secret-token", "version": 1, "stt": []})
         self.assertFalse(close)
         replies, close = send(helper, {}, {"type": "pair", "code": code})
         self.assertEqual(replies[0]["status"], "bad_code")
