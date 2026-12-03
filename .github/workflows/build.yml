@@ -1,0 +1,25 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The real steps live in ci/*.sh so they can be changed with a normal push.
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ci/core-tests.sh
+
+  ios-build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ci/ios-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-ipa
+          path: Jarvis.ipa
+          if-no-files-found: error
