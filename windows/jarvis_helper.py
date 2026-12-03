@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 CONFIG_PATH = HERE / "config.json"
 LOG_PATH = HERE / "jarvis_helper.log"
 MAX_TEXT = 10_000          # longest text typed from one message
-CHAR_DELAY_S = 0.004       # pause after each typed character
+CHAR_DELAY_S = 0.025       # pause after each typed character; Notepad garbles text below ~0.02
 MAX_BAD_CODES = 5          # wrong pairing codes before the code is thrown away
 CODE_LIFETIME_S = 300      # a pairing code works for five minutes
 
