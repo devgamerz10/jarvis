@@ -4,6 +4,7 @@ Receives text, keys and commands from the Jarvis phone app over a WebSocket on
 the local network and types them into whatever window is active.
 
 Run:      python jarvis_helper.py            (tray icon)
+          python jarvis_helper.py --pair     (tray icon, and print a pairing code now)
           python jarvis_helper.py --no-tray  (console only)
 Needs:    pip install websockets pystray pillow   (pystray and pillow only for the tray)
 
@@ -31,6 +32,7 @@ HERE = Path(__file__).resolve().parent
 CONFIG_PATH = HERE / "config.json"
 LOG_PATH = HERE / "jarvis_helper.log"
 MAX_TEXT = 10_000          # longest text typed from one message
+CHAR_DELAY_S = 0.004       # pause after each typed character
 MAX_BAD_CODES = 5          # wrong pairing codes before the code is thrown away
 CODE_LIFETIME_S = 300      # a pairing code works for five minutes
 
@@ -160,7 +162,14 @@ class Typer:
     def type_text(self, text, method="unicode"):
         if method == "paste":
             return self.paste(text)
-        return self.send(text_events(text))
+        # One character per call with a short pause. Sent as one big batch,
+        # apps such as the Windows 11 Notepad fall behind and repeat the last
+        # character in place of the ones they missed.
+        ok = True
+        for ch in text:
+            ok = self.send(text_events(ch)) and ok
+            time.sleep(CHAR_DELAY_S)
+        return ok
 
     def press(self, combo):
         return self.send(key_events(combo))
@@ -586,6 +595,8 @@ def main():
         except KeyboardInterrupt:
             quit_all()
         return
+    if "--pair" in sys.argv:  # show a pairing code right away, as well as the tray
+        print(pairing_text(helper), flush=True)
     try:
         run_tray(helper, quit_all)
     except ImportError:
