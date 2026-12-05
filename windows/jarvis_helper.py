@@ -474,7 +474,8 @@ class Helper:
         """
         try:
             message = json.loads(raw)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as error:
+            log.warning("unreadable message (%s): %.120r", error, raw)
             return [{"type": "ack", "status": "bad_json"}], not session.get("authed")
         if not isinstance(message, dict):
             return [{"type": "ack", "status": "bad_json"}], not session.get("authed")
@@ -552,9 +553,11 @@ class Helper:
             try:
                 name = str(uuid.UUID(name))  # also keeps the file name safe
             except (ValueError, TypeError, AttributeError):
+                log.warning("recording refused: bad id %r", name)
                 return [ack("bad_recording")], False
             RECORDINGS.mkdir(exist_ok=True)
             (RECORDINGS / f"{name}.json").write_text(json.dumps(recording), encoding="utf-8")
+            log.info("recording saved: %s %s", recording.get("condition"), recording.get("word"))
             return [ack("saved")], False
 
         if kind == "audio_start":

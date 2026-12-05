@@ -114,6 +114,8 @@ final class Bridge: ObservableObject {
     pinger?.cancel()
     socket?.cancel(with: .goingAway, reason: nil)
     socket = nil
+    // A send still waiting on the old socket must not hold up the new one.
+    lastSend = nil
     isConnected = false
     isTranscribing = false
     latencyMs = nil
