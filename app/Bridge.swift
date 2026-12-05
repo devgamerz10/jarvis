@@ -225,6 +225,13 @@ final class Bridge: ObservableObject {
     send(BridgeProtocol.audioEnd(id: takeId(), enter: enter))
   }
 
+  /// Copies one silent-mode example to the laptop, for study there.
+  func sendRecording(_ recording: Recording) {
+    guard let data = try? JSONEncoder().encode(recording) else { return }
+    let body = String(decoding: data, as: UTF8.self)
+    send("{\"type\":\"recording\",\"id\":\(takeId()),\"recording\":\(body)}")
+  }
+
   private func takeId() -> Int {
     defer { nextId += 1 }
     return nextId

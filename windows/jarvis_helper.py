@@ -29,12 +29,14 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 VERSION = 1
 HERE = Path(__file__).resolve().parent
 CONFIG_PATH = HERE / "config.json"
 LOG_PATH = HERE / "jarvis_helper.log"
+RECORDINGS = HERE / "recordings"   # silent-mode examples sent by the phone
 MAX_TEXT = 10_000          # longest text typed from one message
 CHAR_DELAY_S = 0.025       # pause after each typed character; Notepad garbles text below ~0.02
 MAX_AUDIO_BYTES = 90 * 32000   # longest recording: 90 s of 16 kHz 16-bit mono
@@ -542,6 +544,18 @@ class Helper:
             status = self.run_actions(actions)
             log.info("%s: %s", what, status)
             return [ack(status)], False
+
+        if kind == "recording":
+            # A silent-mode example from the phone, kept for study on the laptop.
+            recording = message.get("recording")
+            name = recording.get("id") if isinstance(recording, dict) else None
+            try:
+                name = str(uuid.UUID(name))  # also keeps the file name safe
+            except (ValueError, TypeError, AttributeError):
+                return [ack("bad_recording")], False
+            RECORDINGS.mkdir(exist_ok=True)
+            (RECORDINGS / f"{name}.json").write_text(json.dumps(recording), encoding="utf-8")
+            return [ack("saved")], False
 
         if kind == "audio_start":
             lang = message.get("lang", "gu")

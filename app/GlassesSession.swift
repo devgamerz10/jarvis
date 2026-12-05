@@ -38,6 +38,9 @@ final class GlassesSession: ObservableObject {
   /// One line per pair of glasses the SDK knows about: name, link, fit to wear.
   @Published var deviceLines: [String] = []
 
+  /// Called with every reading that has both acceleration and turn rate.
+  var onReading: ((MotionReading) -> Void)?
+
   // MARK: Private state
 
   private var session: DeviceSession?
@@ -319,6 +322,13 @@ final class GlassesSession: ObservableObject {
   private func received(_ sample: MWDATMotion.MotionSample) {
     meter.add(timestampNs: Int64(sample.timestampNs))
     publishMeter()
+    if let a = sample.accelerometer, let g = sample.gyroscope {
+      onReading?(
+        MotionReading(
+          t: Double(sample.timestampNs) / 1e9,
+          ax: Double(a.x), ay: Double(a.y), az: Double(a.z),
+          gx: Double(g.x), gy: Double(g.y), gz: Double(g.z)))
+    }
     // Each reading can be missing on its own, so update only what arrived.
     if let a = sample.accelerometer {
       accel = SIMD3(Double(a.x), Double(a.y), Double(a.z))

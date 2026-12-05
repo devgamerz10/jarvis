@@ -369,6 +369,28 @@ class Voice(unittest.TestCase):
         self.assertEqual(replies[0]["stt"], ["gu", "hi", "en"])
 
 
+class Recordings(unittest.TestCase):
+    def test_recording_is_saved_under_its_id_and_bad_ids_are_refused(self):
+        import tempfile
+        from pathlib import Path
+        helper, _ = make()
+        session = authed(helper)
+        with tempfile.TemporaryDirectory() as folder:
+            old, jh.RECORDINGS = jh.RECORDINGS, Path(folder) / "recordings"
+            try:
+                good = {"id": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "word": "aage", "samples": []}
+                replies, _ = send(helper, session, {"type": "recording", "id": 1, "recording": good})
+                self.assertEqual(replies[0]["status"], "saved")
+                saved = jh.RECORDINGS / "6f9619ff-8b86-d011-b42d-00c04fc964ff.json"
+                self.assertEqual(json.loads(saved.read_text(encoding="utf-8"))["word"], "aage")
+                for bad in ({"id": "../../evil"}, {"id": 5}, {}, "text", None):
+                    replies, _ = send(helper, session, {"type": "recording", "recording": bad})
+                    self.assertEqual(replies[0]["status"], "bad_recording", bad)
+                self.assertEqual(len(list(jh.RECORDINGS.iterdir())), 1)
+            finally:
+                jh.RECORDINGS = old
+
+
 class Network(unittest.TestCase):
     def test_only_local_addresses_are_allowed(self):
         for good in ("127.0.0.1", "192.168.1.20", "10.0.0.5", "172.20.10.2", "::1", "::ffff:192.168.1.9"):

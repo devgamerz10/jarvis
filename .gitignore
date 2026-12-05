@@ -11,3 +11,4 @@ __pycache__/
 models/
 windows/stt_libs/
 jarvis_stt.log
+recordings/
