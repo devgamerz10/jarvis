@@ -5,7 +5,7 @@ import SwiftUI
 struct JarvisApp: App {
   /// Set when the Meta toolkit cannot read its settings from Info.plist.
   private let configureError: String?
-  @StateObject private var metaStart = MetaStart()
+  @Environment(\.scenePhase) private var scenePhase
 
   init() {
     do {
@@ -18,10 +18,21 @@ struct JarvisApp: App {
 
   var body: some Scene {
     WindowGroup {
-      // Part A probe build: the probe screen is the whole app for now.
-      ProbeScreen(configureError: configureError, metaStart: metaStart)
-        .onOpenURL { url in metaStart.handle(url: url) }
-        .onAppear { if configureError == nil { metaStart.begin() } }
+      let runtime = AppRuntime.shared
+      RootView(
+        store: runtime.store, notifier: runtime.notifier, listener: runtime.listener,
+        speaker: runtime.speaker, conversation: runtime.conversation, metaStart: runtime.metaStart
+      )
+      .preferredColorScheme(.dark)
+      .onOpenURL { url in runtime.metaStart.handle(url: url) }
+      .task {
+        if configureError == nil { runtime.metaStart.begin() }
+        await runtime.notifier.requestPermission()
+        runtime.resync()
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { runtime.resync() }
+      }
     }
   }
 }

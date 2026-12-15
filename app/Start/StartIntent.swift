@@ -31,8 +31,16 @@ struct StartIntent: AppIntent {
     let foreground = await MainActor.run {
       UIApplication.shared.applicationState == .active
     }
-    let outcome = await LockedStartLog.recordFiveSeconds()
-    LockedStartLog.save(foreground: foreground, outcome: outcome)
+    LockedStartLog.save(
+      foreground: foreground,
+      outcome: LockedStartLog.Outcome(audioArrived: false, detail: "started a conversation (audio not measured here)"))
+    await MainActor.run { AppRuntime.shared.conversation.start() }
+    // Stay alive until the conversation ends, or iOS may suspend the app mid-sentence.
+    for _ in 0..<240 {
+      try? await Task.sleep(nanoseconds: 500_000_000)
+      let idle = await MainActor.run { AppRuntime.shared.conversation.phase == .idle }
+      if idle { break }
+    }
     return .result()
   }
 }

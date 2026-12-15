@@ -1,0 +1,258 @@
+// Status: is each part working (glasses, voice start, Action Button, speech
+// and model, alerts), the two settings, and the temporary test screen.
+
+import SwiftUI
+import UIKit
+
+struct StatusScreen: View {
+  @ObservedObject var notifier: Notifier
+  @ObservedObject var listener: Listener
+  @ObservedObject var metaStart: MetaStart
+
+  @AppStorage("speakBack") private var speakBack = true
+  @AppStorage("meetingLead") private var meetingLead = 10
+  @Environment(\.openURL) private var openURL
+  @State private var showProbe = false
+
+  private static let leadChoices = [5, 10, 15, 30]
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Theme.Space.x16) {
+        header
+        MascotLine(mood: mood, text: problems.first ?? "Everything is working.")
+        partsCard
+        settingsCard
+        Text("Jarvis \(version), your data stays on this phone")
+          .textRole(.meta)
+          .foregroundStyle(Theme.muted)
+          .frame(maxWidth: .infinity)
+          .multilineTextAlignment(.center)
+          .padding(.top, Theme.Space.x8)
+      }
+      .padding(.horizontal, Theme.Space.gutter)
+      .padding(.top, Theme.Space.x12)
+      .padding(.bottom, Theme.Space.x20)
+    }
+    .background(Backdrop(layout: .status))
+    .sheet(isPresented: $showProbe) {
+      ProbeScreen(configureError: nil, metaStart: metaStart)
+    }
+  }
+
+  // MARK: Pieces
+
+  private var header: some View {
+    HStack(alignment: .center) {
+      Text("Status")
+        .textRole(.title)
+        .foregroundStyle(Theme.text)
+        .accessibilityAddTraits(.isHeader)
+      Spacer(minLength: Theme.Space.x8)
+      GlassChip(text: problems.isEmpty ? "All working" : "\(problems.count) to check")
+    }
+  }
+
+  private var partsCard: some View {
+    VStack(spacing: 0) {
+      StatusRow(
+        title: "Glasses",
+        detail: listener.inputName.isEmpty ? "No microphone open yet" : listener.inputName,
+        value: listener.isBluetooth ? "Connected" : "Not connected",
+        tone: listener.isBluetooth ? .good : .warning,
+        first: true)
+      Button { metaStart.register() } label: {
+        StatusRow(
+          title: "Hey Meta, start Jarvis",
+          detail: metaStart.state,
+          value: voiceStartReady ? "On" : "Connect",
+          tone: voiceStartReady ? .good : .action)
+      }
+      .buttonStyle(PressStyle())
+      .disabled(voiceStartReady)
+      StatusRow(
+        title: "Action Button",
+        detail: "Settings, Action Button, Shortcut, then \u{201C}Talk to Jarvis\u{201D}",
+        value: "Backup",
+        tone: .plain)
+      StatusRow(
+        title: "Speech and understanding",
+        detail: "Runs on this iPhone, nothing is sent out",
+        value: Understander.isAvailable ? "Ready" : "Model off",
+        tone: Understander.isAvailable ? .good : .warning)
+      Button { fixAlerts() } label: {
+        StatusRow(
+          title: "Alerts",
+          detail: alertDetail,
+          value: notifier.allowed ? "Allowed" : "Turn on",
+          tone: notifier.allowed ? (notifier.dropped > 0 ? .warning : .good) : .action)
+      }
+      .buttonStyle(PressStyle())
+      .disabled(notifier.allowed)
+      // ProbeScreen has its own NavigationStack, so it opens as a sheet rather
+      // than being pushed into a second stack.
+      Button { showProbe = true } label: {
+        StatusRow(title: "Test screen", detail: "Checks from the probe build", value: "Open", tone: .action)
+      }
+      .buttonStyle(PressStyle())
+    }
+    .padding(.vertical, Theme.Space.x4)
+    .padding(.horizontal, Theme.Space.x18)
+    .glassPanel()
+  }
+
+  private var settingsCard: some View {
+    VStack(spacing: 0) {
+      SettingRow(title: "Speak back what was saved", detail: "So a wrong time is caught at once", first: true) {
+        Toggle("Speak back what was saved", isOn: $speakBack)
+          .labelsHidden()
+          .tint(Theme.accent)
+      }
+      SettingRow(title: "Meeting alert", detail: "Before each meeting") {
+        Picker("Meeting alert", selection: $meetingLead) {
+          ForEach(Self.leadChoices, id: \.self) { minutes in
+            Text(verbatim: "\(minutes) min").tag(minutes)
+          }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .tint(Theme.text)
+      }
+    }
+    .padding(.vertical, Theme.Space.x4)
+    .padding(.horizontal, Theme.Space.x18)
+    .glassPanel()
+  }
+
+  // MARK: State in words
+
+  private var voiceStartReady: Bool {
+    metaStart.state.hasPrefix("Listening")
+  }
+
+  private var alertDetail: String {
+    if !notifier.allowed { return "Off, so Jarvis cannot remind you" }
+    if notifier.dropped > 0 { return "\(notifier.dropped) saved without an alert, the limit is reached" }
+    return "Repeats every 5 minutes, up to 3 times"
+  }
+
+  /// Each thing that needs attention, most important first.
+  private var problems: [String] {
+    var list: [String] = []
+    if !listener.isBluetooth { list.append("The glasses are not connected.") }
+    if !notifier.allowed { list.append("Alerts are off, so I can't remind you.") }
+    if notifier.dropped > 0 { list.append("\(notifier.dropped) saved without an alert.") }
+    if !voiceStartReady { list.append("Voice start through the glasses is not ready yet.") }
+    if !Understander.isAvailable { list.append("The on-device model is off, so I understand less.") }
+    return list
+  }
+
+  private var mood: MascotMood {
+    if !listener.isBluetooth { return .sleep }
+    return problems.isEmpty ? .happy : .oops
+  }
+
+  private var version: String {
+    Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+  }
+
+  private func fixAlerts() {
+    Task {
+      await notifier.requestPermission()
+      if !notifier.allowed, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+        openURL(url)
+      }
+    }
+  }
+}
+
+/// How a status value is coloured. Colour is never the only sign: the word says it too.
+enum StatusTone {
+  case good, warning, plain, action
+
+  var color: Color {
+    switch self {
+    case .good: return Theme.good
+    case .warning: return Theme.warning
+    case .plain: return Theme.text
+    case .action: return Theme.accent
+    }
+  }
+}
+
+/// A row in a status card: title, one line of detail, a value on the right.
+private struct StatusRow: View {
+  let title: String
+  let detail: String
+  let value: String
+  let tone: StatusTone
+  var first = false
+
+  var body: some View {
+    HStack(alignment: .center, spacing: Theme.Space.x12) {
+      VStack(alignment: .leading, spacing: Theme.Space.x4) {
+        Text(title)
+          .textRole(.rowTitle)
+          .foregroundStyle(Theme.text)
+        Text(detail)
+          .textRole(.meta)
+          .foregroundStyle(Theme.muted)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      HStack(spacing: Theme.Space.x4) {
+        Text(value)
+          .textRole(.status)
+        if tone == .action {
+          Image(systemName: "chevron.right")
+            .font(.system(size: Theme.TextRole.status.size, weight: .semibold))
+            .accessibilityHidden(true)
+        }
+      }
+      .foregroundStyle(tone.color)
+      .fixedSize()
+    }
+    .padding(.vertical, Theme.Space.x12)
+    .frame(minHeight: Theme.Size.touch)
+    .overlay(alignment: .top) { RowDivider(hidden: first) }
+    .contentShape(Rectangle())
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// A settings row: title and detail on the left, a native control on the right.
+private struct SettingRow<Control: View>: View {
+  let title: String
+  let detail: String
+  var first = false
+  @ViewBuilder let control: () -> Control
+
+  var body: some View {
+    HStack(alignment: .center, spacing: Theme.Space.x12) {
+      VStack(alignment: .leading, spacing: Theme.Space.x4) {
+        Text(title)
+          .textRole(.rowTitle)
+          .foregroundStyle(Theme.text)
+        Text(detail)
+          .textRole(.meta)
+          .foregroundStyle(Theme.muted)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityHidden(true)
+      control()
+    }
+    .padding(.vertical, Theme.Space.x12)
+    .frame(minHeight: Theme.Size.touch)
+    .overlay(alignment: .top) { RowDivider(hidden: first) }
+  }
+}
+
+/// The hairline between rows inside a card.
+private struct RowDivider: View {
+  let hidden: Bool
+
+  var body: some View {
+    Rectangle()
+      .fill(hidden ? Color.clear : Theme.Glass.divider)
+      .frame(height: Theme.Size.hairline)
+  }
+}
