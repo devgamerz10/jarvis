@@ -14,6 +14,7 @@ final class AppRuntime {
   let listener = Listener()
   let speaker = Speaker()
   let metaStart = MetaStart()
+  let glassesButton = GlassesButton()
   let conversation: Conversation
   let clients = ClientStore()
   let money = MoneyStore()
@@ -30,6 +31,8 @@ final class AppRuntime {
     notifier.soundName = { [speaker] alert in speaker.alertFile(for: alert) }
     store.onChange = { [weak self] _ in self?.resync() }
     metaStart.onInvoked = { [weak self] in self?.conversation.start() }
+    glassesButton.onPress = { [weak self] in self?.conversation.start() }
+    glassesButton.begin()
 
     // A recap keeps transcribing between conversations: it lends the microphone
     // while Jarvis listens and takes it back afterwards.

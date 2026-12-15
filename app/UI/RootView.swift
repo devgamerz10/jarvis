@@ -94,7 +94,7 @@ struct RootView: View {
     case .recaps:
       RecapsScreen(store: runtime.recaps)
     case .status:
-      StatusScreen(notifier: notifier, listener: listener, metaStart: metaStart)
+      StatusScreen(notifier: notifier, listener: listener, metaStart: metaStart, button: runtime.glassesButton)
     }
   }
 

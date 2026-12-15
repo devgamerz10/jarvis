@@ -8,6 +8,7 @@ struct StatusScreen: View {
   @ObservedObject var notifier: Notifier
   @ObservedObject var listener: Listener
   @ObservedObject var metaStart: MetaStart
+  @ObservedObject var button: GlassesButton
 
   @AppStorage("speakBack") private var speakBack = true
   @AppStorage("meetingLead") private var meetingLead = 10
@@ -61,15 +62,11 @@ struct StatusScreen: View {
         value: listener.isBluetooth ? "Connected" : "Not connected",
         tone: listener.isBluetooth ? .good : .warning,
         first: true)
-      Button { metaStart.register() } label: {
-        StatusRow(
-          title: "Hey Meta, start Jarvis",
-          detail: metaStart.state,
-          value: voiceStartReady ? "On" : "Connect",
-          tone: voiceStartReady ? .good : .action)
+      SettingRow(title: "Glasses button starts Jarvis", detail: buttonDetail) {
+        Toggle("Glasses button starts Jarvis", isOn: Binding(get: { button.isOn }, set: { button.setOn($0) }))
+          .labelsHidden()
+          .tint(Theme.accent)
       }
-      .buttonStyle(PressStyle())
-      .disabled(voiceStartReady)
       StatusRow(
         title: "Action Button",
         detail: "Settings, Action Button, Shortcut, then \u{201C}Talk to Jarvis\u{201D}",
@@ -126,8 +123,12 @@ struct StatusScreen: View {
 
   // MARK: State in words
 
-  private var voiceStartReady: Bool {
-    metaStart.state.hasPrefix("Listening")
+  /// While on, the capture button talks to Jarvis and takes no photos.
+  private var buttonDetail: String {
+    guard button.isOn else { return "Off, the button takes photos" }
+    if button.lastPress != "never" { return "\(button.state). Last press \(button.lastPress)" }
+    if !button.state.hasPrefix("On"), button.lastError != "none" { return "\(button.state). \(button.lastError)" }
+    return button.state
   }
 
   private var alertDetail: String {
@@ -142,7 +143,7 @@ struct StatusScreen: View {
     if !listener.isBluetooth { list.append("The glasses are not connected.") }
     if !notifier.allowed { list.append("Alerts are off, so I can't remind you.") }
     if notifier.dropped > 0 { list.append("\(notifier.dropped) saved without an alert.") }
-    if !voiceStartReady { list.append("Voice start through the glasses is not ready yet.") }
+    if button.isOn && !button.state.hasPrefix("On") { list.append("The glasses button is not connected yet.") }
     if !Understander.isAvailable { list.append("The on-device model is off, so I understand less.") }
     return list
   }
