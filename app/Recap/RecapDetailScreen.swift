@@ -93,7 +93,7 @@ struct RecapDetailScreen: View {
         if store.summarisingID == recap.id {
           SummarisingPanel()
         } else if recap.summary.isEmpty {
-          NotePanel(text: recap.note ?? RecapPhrases.summaryUnavailable)
+          RecapNotePanel(text: recap.note ?? RecapPhrases.summaryUnavailable)
         } else {
           SummaryPanel(points: recap.summary)
         }
@@ -211,7 +211,7 @@ private struct ActionsPanel: View {
   }
 }
 
-private struct NotePanel: View {
+private struct RecapNotePanel: View {
   let text: String
 
   var body: some View {
