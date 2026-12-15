@@ -3,6 +3,7 @@
 // wait for registration, open the voice channel on a pair of glasses, answer
 // every launch at once, and reopen the channel when it drops.
 
+import Combine
 import Foundation
 import MWDATCore
 
