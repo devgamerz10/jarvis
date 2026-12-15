@@ -6,6 +6,11 @@ public enum Phrases: Sendable {
     public static let unsupportedRepeat = "I can repeat every day, every weekday, every week or every month."
     public static let notFound = "I couldn't find that."
     public static let noted = "Noted."
+    public static let cancelled = "Cancelled."
+    public static let nothingToCancel = "Nothing to cancel."
+    /// Said only when the item just saved or moved got no alert because of iOS's limit.
+    public static let savedWithoutAlert =
+        "I can only hold 64 alerts at once, so this one is saved without an alert."
 
     private static let weekdayNames = [
         "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
@@ -60,6 +65,8 @@ public enum Phrases: Sendable {
             return "I found \(items.count): \(list). Which one?"
         case .answer(let items):
             return answer(items, day: askedDay, now: now, calendar: calendar)
+        case .cancelLast:
+            return cancelled
         }
     }
 
@@ -89,7 +96,8 @@ public enum Phrases: Sendable {
     public static func morningBrief(_ items: [Item], now: Date, calendar: Calendar) -> String {
         var today: [Item] = []
         var overdue = 0
-        for item in items {
+        // A repeating item counts at its current occurrence, never as overdue forever.
+        for item in Recurrence.rollForward(items, now: now, calendar: calendar) {
             guard item.kind != .note, item.doneAt == nil, let due = item.due else { continue }
             if due < now {
                 overdue += 1

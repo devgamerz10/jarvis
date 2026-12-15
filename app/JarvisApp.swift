@@ -5,6 +5,10 @@ import SwiftUI
 struct JarvisApp: App {
   /// Set when the Meta toolkit cannot read its settings from Info.plist.
   private let configureError: String?
+  /// Made in `init`, before any window exists: when iOS launches Jarvis in the
+  /// background for a notification's Done or Snooze, the notification delegate must
+  /// already be set (it is set when the runtime makes its Notifier).
+  private let runtime: AppRuntime
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
@@ -14,11 +18,12 @@ struct JarvisApp: App {
     } catch {
       configureError = "SDK configure failed: \(error)"
     }
+    runtime = MainActor.assumeIsolated { AppRuntime.shared }
   }
 
   var body: some Scene {
     WindowGroup {
-      let runtime = AppRuntime.shared
+      let runtime = self.runtime
       RootView(
         store: runtime.store, notifier: runtime.notifier, listener: runtime.listener,
         speaker: runtime.speaker, conversation: runtime.conversation, metaStart: runtime.metaStart

@@ -224,6 +224,7 @@ public enum MoneyRules: Sendable {
                 total += current * scale
                 current = 0
                 last = .scale
+                hasNumber = true
             } else if word == "and" {
                 if last == .hundred || last == .scale, j + 1 < w.count, isNumberWord(w[j + 1]) {
                     last = .and

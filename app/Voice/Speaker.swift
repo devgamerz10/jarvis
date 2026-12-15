@@ -5,7 +5,7 @@ import JarvisCore
 @MainActor
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   private let synthesizer = AVSpeechSynthesizer()
-  private let fileWriter = AlertFileWriter()
+  private var fileWriter = AlertFileWriter()
   private var waiting: CheckedContinuation<Void, Never>?
   private var speaking: ObjectIdentifier?
   private var timeout: Task<Void, Never>?
@@ -56,18 +56,61 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     return FileManager.default.fileExists(atPath: path) ? name : nil
   }
 
-  /// Writes the spoken alert file when missing; returns its name, or nil on failure.
+  /// Writes the spoken alert file when missing; returns its name, or nil on failure or
+  /// when writing takes longer than `fileTimeout` (the alert then uses the default sound).
+  /// The file is written under a temporary name and only renamed when complete, so a
+  /// half-written file is never used as a sound.
   func prepareAlertFile(for alert: PlannedAlert) async -> String? {
     if let existing = alertFile(for: alert) { return existing }
     guard let directory = Self.soundsDirectory() else { return nil }
     let name = Self.fileName(for: alert)
     let url = directory.appendingPathComponent(name)
+    let temporary = directory.appendingPathComponent("writing-" + name)
+    let writer = fileWriter
+    let text = alert.text
+    let finished = await Self.within(seconds: Self.fileTimeout) {
+      _ = try await writer.write(text, to: temporary)
+    }
+    guard finished else {
+      try? FileManager.default.removeItem(at: temporary)
+      // A synthesiser that hung or failed is not used again.
+      fileWriter = AlertFileWriter()
+      return nil
+    }
     do {
-      _ = try await fileWriter.write(alert.text, to: url)
+      if FileManager.default.fileExists(atPath: url.path) {
+        try FileManager.default.removeItem(at: url)
+      }
+      try FileManager.default.moveItem(at: temporary, to: url)
       return name
     } catch {
-      try? FileManager.default.removeItem(at: url)
+      try? FileManager.default.removeItem(at: temporary)
       return nil
+    }
+  }
+
+  /// How long one spoken alert file may take to write.
+  private static let fileTimeout: Double = 6
+
+  /// Runs `work` and returns true if it finished without error within `seconds`;
+  /// false on error or timeout. On timeout `work` is left to finish on its own.
+  private nonisolated static func within(
+    seconds: Double, _ work: @escaping @Sendable () async throws -> Void
+  ) async -> Bool {
+    await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+      let once = ResumeOnce(cont)
+      Task.detached {
+        do {
+          try await work()
+          once.resume(true)
+        } catch {
+          once.resume(false)
+        }
+      }
+      Task.detached {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        once.resume(false)
+      }
     }
   }
 
@@ -123,6 +166,24 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
       hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
     }
     return "alert-\(String(hash, radix: 16)).caf"
+  }
+}
+
+/// Resumes a continuation the first time only; later calls do nothing.
+private final class ResumeOnce: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<Bool, Never>?
+
+  init(_ continuation: CheckedContinuation<Bool, Never>) {
+    self.continuation = continuation
+  }
+
+  func resume(_ value: Bool) {
+    lock.lock()
+    let pending = continuation
+    continuation = nil
+    lock.unlock()
+    pending?.resume(returning: value)
   }
 }
 

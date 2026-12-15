@@ -123,6 +123,17 @@ final class PhrasesTests: XCTestCase {
                        "I can repeat every day, every weekday, every week or every month.")
     }
 
+    func testCancelSentences() {
+        XCTAssertEqual(Phrases.cancelled, "Cancelled.")
+        XCTAssertEqual(Phrases.nothingToCancel, "Nothing to cancel.")
+        XCTAssertEqual(say(.cancelLast), "Cancelled.")
+    }
+
+    func testSavedWithoutAlertSaysSixtyFour() {
+        XCTAssertEqual(Phrases.savedWithoutAlert,
+                       "I can only hold 64 alerts at once, so this one is saved without an alert.")
+    }
+
     func testAlertWording() {
         let now0 = Item(kind: .meeting, title: "client call", due: date(18, 16),
                         leadMinutes: 0, createdAt: now)

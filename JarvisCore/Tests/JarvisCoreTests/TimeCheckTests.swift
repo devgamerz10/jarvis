@@ -68,6 +68,79 @@ final class TimeCheckTests: XCTestCase {
         XCTAssertEqual(gap("remind me to buy 4 apples at 6 pm", date(15, 18)), .none)
     }
 
+    // Part-of-day words count only next to the hour.
+
+    func testPartOfDayAwayFromTheHourDoesNotGiveAmPm() {
+        XCTAssertEqual(gap("remind me at 4 to review the morning notes", date(15, 16)),
+                       .missingAmPm(hour: 4, minute: 0))
+        XCTAssertEqual(gap("in the evening remind me to call mum at 7", date(15, 19)),
+                       .missingAmPm(hour: 7, minute: 0))
+    }
+
+    func testPartOfDayNextToTheHourGivesAmPm() {
+        XCTAssertEqual(gap("remind me at 4 this evening", date(15, 16)), .none)
+        XCTAssertEqual(gap("remind me tomorrow morning at 9", date(16, 9)), .none)
+        XCTAssertEqual(gap("call the client at 4:30 in the afternoon", date(15, 16, 30)), .none)
+    }
+
+    // A bare hour after "to", "by", "till", "until" or "for".
+
+    func testBareHourAfterToIsMissingAmPm() {
+        XCTAssertEqual(gap("move the call to 5", date(15, 17)), .missingAmPm(hour: 5, minute: 0))
+        XCTAssertEqual(gap("move the call to 5.", date(15, 17)), .missingAmPm(hour: 5, minute: 0))
+        XCTAssertEqual(gap("push the review by 3 on Friday", date(18, 15)), .missingAmPm(hour: 3, minute: 0))
+        XCTAssertEqual(gap("move the call to 5 tomorrow", date(16, 17)), .missingAmPm(hour: 5, minute: 0))
+    }
+
+    func testNumberAfterToThatIsNotATimeIsIgnored() {
+        XCTAssertEqual(gap("send the deck to 5 people at 6 pm", date(15, 18)), .none)
+        XCTAssertEqual(gap("move the call to 5 pm", date(15, 17)), .none)
+        XCTAssertEqual(gap("invite the team to 5 sessions at 4 pm", date(15, 16)), .none)
+    }
+
+    // Ask-back replies: the reply's time words win.
+
+    func testReplyTimeReplacesTheOriginalTime() {
+        XCTAssertEqual(TimeCheck.mergeReply(original: "remind me to call today at 9 am", reply: "11 am"),
+                       "remind me to call today at 11 am")
+        XCTAssertEqual(TimeCheck.mergeReply(original: "remind me to call at 4 on Friday", reply: "4 pm"),
+                       "remind me to call on Friday at 4 pm")
+    }
+
+    func testBareAmPmReplyAttachesToTheOriginalHour() {
+        XCTAssertEqual(TimeCheck.mergeReply(original: "remind me to call at 4 on Friday", reply: "PM"),
+                       "remind me to call at 4 pm on Friday")
+        XCTAssertEqual(TimeCheck.mergeReply(original: "remind me at 4:30", reply: "p.m."),
+                       "remind me at 4:30 pm")
+        XCTAssertEqual(TimeCheck.mergeReply(original: "move the call to 5", reply: "in the afternoon"),
+                       "move the call to 5 pm")
+    }
+
+    func testReplyDayAndTimeReplaceTheOriginals() {
+        XCTAssertEqual(TimeCheck.mergeReply(original: "remind me to call today at 9 am", reply: "tomorrow at 9 am"),
+                       "remind me to call tomorrow at 9 am")
+        XCTAssertEqual(TimeCheck.mergeReply(original: "remind me to call at 9 am today", reply: "tomorrow"),
+                       "remind me to call at 9 am tomorrow")
+    }
+
+    func testReplyWithoutTimeWordsIsAddedAtTheEnd() {
+        XCTAssertEqual(TimeCheck.mergeReply(original: "remind me to call", reply: "later"),
+                       "remind me to call later")
+        XCTAssertEqual(TimeCheck.mergeReply(original: "", reply: "4 pm"), "4 pm")
+    }
+
+    func testReplyIsReadFirstOnlyWhenItHoldsAWholeDate() {
+        // A day and a time: the reply alone is read first.
+        XCTAssertEqual(TimeCheck.dateTexts(original: "remind me to call today at 9 am", reply: "tomorrow at 9 am"),
+                       ["tomorrow at 9 am", "remind me to call tomorrow at 9 am"])
+        // Only a time, and the original named a day: the merged sentence keeps that day.
+        XCTAssertEqual(TimeCheck.dateTexts(original: "remind me to call at 4 on Friday", reply: "4 pm"),
+                       ["remind me to call on Friday at 4 pm"])
+        // Only "pm": the merged sentence.
+        XCTAssertEqual(TimeCheck.dateTexts(original: "remind me to call at 4 on Friday", reply: "PM"),
+                       ["remind me to call at 4 pm on Friday"])
+    }
+
     func testCalendarDateCountsAsDay() {
         XCTAssertEqual(gap("remind me on December 20", date(20, 12)), .missingTime)
         XCTAssertEqual(gap("remind me on the 20th at 3 pm", date(20, 15)), .none)

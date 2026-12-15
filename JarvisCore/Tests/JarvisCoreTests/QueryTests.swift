@@ -49,6 +49,20 @@ final class QueryTests: XCTestCase {
         XCTAssertEqual(result, [eleven])
     }
 
+    func testWhatsNextShowsARepeatingItemAtItsNextOccurrence() {
+        // Last due yesterday 21:00 and never moved on: next is tonight at 21:00.
+        let pills = Item(kind: .reminder, title: "pills", due: date(14, 21), repeatRule: .daily, createdAt: now)
+        let result = ask("what's next", in: [pills])
+        XCTAssertEqual(result.map { $0.id }, [pills.id])
+        XCTAssertEqual(result.first?.due, date(15, 21))
+    }
+
+    func testMorningBriefDoesNotCountARepeatingItemAsOverdue() {
+        let pills = Item(kind: .reminder, title: "pills", due: date(14, 21), repeatRule: .daily, createdAt: now)
+        XCTAssertEqual(Phrases.morningBrief([pills], now: now, calendar: calendar),
+                       "No meetings today. 1 reminder today.")
+    }
+
     func testNextMeetingSkipsReminders() {
         let reminder = item(.reminder, "gym", due: date(15, 11))
         let meeting = item(.meeting, "review", due: date(15, 15))

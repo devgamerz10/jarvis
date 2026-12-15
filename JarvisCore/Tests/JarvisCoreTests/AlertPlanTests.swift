@@ -67,10 +67,12 @@ final class AlertPlanTests: XCTestCase {
         XCTAssertTrue(result.alerts.isEmpty)
     }
 
+    // Changed: a repeating item now also plans its later occurrences, so only the
+    // first four alerts are tonight's.
     func testDailyReminderGivesTonightsFour() {
         let daily = item(due: date(2026, 12, 14, 21, 0), rule: .daily)
         let result = AlertPlan.pending(for: [daily], now: now, calendar: calendar)
-        XCTAssertEqual(minutes(result.alerts), [
+        XCTAssertEqual(Array(minutes(result.alerts).prefix(4)), [
             date(2026, 12, 15, 21, 0),
             date(2026, 12, 15, 21, 5),
             date(2026, 12, 15, 21, 10),
@@ -78,19 +80,94 @@ final class AlertPlanTests: XCTestCase {
         ])
     }
 
+    // Changed: four alerts tonight, then one for each of the next 7 nights.
     func testDailyReminderDueTonightIsUsedAsIs() {
         let daily = item(due: date(2026, 12, 15, 21, 0), rule: .daily)
         let result = AlertPlan.pending(for: [daily], now: now, calendar: calendar)
-        XCTAssertEqual(result.alerts.count, 4)
+        XCTAssertEqual(result.alerts.count, 4 + AlertPlan.occurrencesAhead)
         XCTAssertEqual(result.alerts[0].fireAt, date(2026, 12, 15, 21, 0))
     }
 
+    // Changed: the count includes the later occurrences.
     func testStaleWeeklyReminderMovesToNextOccurrence() {
         // Tuesday 8 December 10:00 is past; the next Tuesday is 22 December.
         let weekly = item(due: date(2026, 12, 8, 10, 0), rule: .weekly(weekday: 3))
         let result = AlertPlan.pending(for: [weekly], now: now, calendar: calendar)
         XCTAssertEqual(result.alerts.first?.fireAt, date(2026, 12, 22, 10, 0))
-        XCTAssertEqual(result.alerts.count, 4)
+        XCTAssertEqual(result.alerts.filter { $0.occurrence == 0 }.count, 4)
+        XCTAssertEqual(result.alerts.count, 4 + AlertPlan.occurrencesAhead)
+    }
+
+    func testRepeatingItemPlansSevenLaterOccurrencesWithoutRepeats() {
+        let daily = item(due: date(2026, 12, 15, 21, 0), rule: .daily)
+        let result = AlertPlan.pending(for: [daily], now: now, calendar: calendar)
+        let later = result.alerts.filter { $0.occurrence > 0 }
+        XCTAssertEqual(minutes(later), (16...22).map { date(2026, 12, $0, 21, 0) })
+        XCTAssertTrue(later.allSatisfy { $0.attempt == 0 })
+        XCTAssertEqual(Set(result.alerts.map { $0.id }).count, result.alerts.count)
+        XCTAssertEqual(minutes(result.alerts), minutes(result.alerts).sorted())
+    }
+
+    func testWeekdayReminderSkipsTheWeekendInLaterOccurrences() {
+        let meeting = item(.meeting, title: "standup", due: date(2026, 12, 16, 9, 30), lead: 10, rule: .weekdays)
+        let result = AlertPlan.pending(for: [meeting], now: now, calendar: calendar)
+        let later = minutes(result.alerts.filter { $0.occurrence > 0 })
+        XCTAssertEqual(later, [17, 18, 21, 22, 23, 24, 25].map { date(2026, 12, $0, 9, 20) })
+    }
+
+    func testLaterOccurrencesStayWithinTheLimitNearestFirst() {
+        var items: [Item] = []
+        for index in 0..<10 {
+            let due = date(2026, 12, 15, 21, 0).addingTimeInterval(Double(index) * 60)
+            items.append(item(title: "daily \(index)", due: due, rule: .daily))
+        }
+        let result = AlertPlan.pending(for: items, now: now, calendar: calendar)
+        XCTAssertEqual(result.alerts.count, 64)
+        XCTAssertEqual(result.dropped, 0)
+        XCTAssertEqual(minutes(result.alerts), minutes(result.alerts).sorted())
+        // Tonight's 40 come first, then the nearest later occurrences.
+        XCTAssertEqual(result.alerts.filter { $0.occurrence == 0 }.count, 40)
+        XCTAssertTrue(result.alerts.filter { $0.occurrence > 0 }.allSatisfy { $0.fireAt < date(2026, 12, 19, 0, 0) })
+    }
+
+    func testDoneRepeatingItemPlansNoRepeatsOfTheDoneOccurrence() {
+        // Its alert fired at 10:18; repeats at 10:23, 10:28, 10:33 were pending.
+        var daily = item(due: date(2026, 12, 15, 10, 18), rule: .daily)
+        daily.doneAt = now
+        let rolled = Recurrence.rollForward(daily, now: now, calendar: calendar)
+        let result = AlertPlan.pending(for: [rolled], now: now, calendar: calendar)
+        XCTAssertFalse(result.alerts.contains { $0.fireAt < date(2026, 12, 16, 0, 0) })
+        XCTAssertEqual(result.alerts.first?.fireAt, date(2026, 12, 16, 10, 18))
+        XCTAssertEqual(result.alerts.first?.attempt, 0)
+    }
+
+    func testSnoozedAlertFiresAtTheSnoozeTimeAndKeepsDue() {
+        var call = item(due: date(2026, 12, 15, 10, 0))
+        call.snoozedUntil = date(2026, 12, 15, 10, 30)
+        let result = AlertPlan.pending(for: [call], now: now, calendar: calendar)
+        XCTAssertEqual(minutes(result.alerts), [
+            date(2026, 12, 15, 10, 30),
+            date(2026, 12, 15, 10, 35),
+            date(2026, 12, 15, 10, 40),
+            date(2026, 12, 15, 10, 45)
+        ])
+        XCTAssertEqual(call.due, date(2026, 12, 15, 10, 0))
+    }
+
+    func testSnoozeAppliesToTheCurrentOccurrenceOnly() {
+        var daily = item(due: date(2026, 12, 15, 10, 0), rule: .daily)
+        daily.snoozedUntil = date(2026, 12, 15, 10, 30)
+        let result = AlertPlan.pending(for: [daily], now: now, calendar: calendar)
+        XCTAssertEqual(result.alerts.first?.fireAt, date(2026, 12, 15, 10, 30))
+        let later = result.alerts.filter { $0.occurrence > 0 }
+        XCTAssertEqual(later.first?.fireAt, date(2026, 12, 16, 10, 0))
+    }
+
+    func testDroppedItemIDsNameTheItemsCut() {
+        let early = item(title: "early", due: date(2026, 12, 15, 11, 0))
+        let late = item(title: "late", due: date(2026, 12, 15, 11, 7))
+        let result = AlertPlan.plan(for: [late, early], now: now, calendar: calendar, limit: 2)
+        XCTAssertEqual(result.droppedItemIDs, [late.id])
     }
 
     func testRepeatingMeetingKeepsLeadForNextOccurrence() {
@@ -112,10 +189,11 @@ final class AlertPlanTests: XCTestCase {
         XCTAssertEqual(result.dropped, 0)
     }
 
+    // Changed: the later occurrences follow the remaining repeats.
     func testRecentlyFiredRepeatingItemIsNotMovedToNextOccurrence() {
         let recent = item(due: date(2026, 12, 15, 10, 18), rule: .daily)
         let result = AlertPlan.pending(for: [recent], now: now, calendar: calendar)
-        XCTAssertEqual(result.alerts.map { $0.attempt }, [1, 2, 3])
+        XCTAssertEqual(result.alerts.filter { $0.occurrence == 0 }.map { $0.attempt }, [1, 2, 3])
         XCTAssertEqual(result.alerts.first?.fireAt, date(2026, 12, 15, 10, 23))
     }
 

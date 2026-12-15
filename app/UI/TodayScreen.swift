@@ -1,5 +1,6 @@
 // Today: the mascot beside the date, the next item as the headline, the day as
-// a track, the next three items and the "Needs you" card for overdue items.
+// a track, the next three items, the "Needs you" card for overdue items, the
+// items done today as ticked rows, and the way to History.
 // Rows swipe to mark done, snooze or delete, and tap to edit.
 
 import JarvisCore
@@ -9,8 +10,10 @@ struct TodayScreen: View {
   @ObservedObject var store: ItemStore
   @ObservedObject var listener: Listener
   let speaker: Speaker
+  let conversation: Conversation
 
   @State private var editing: Item?
+  @State private var showHistory = false
 
   var body: some View {
     TimelineView(.everyMinute) { context in
@@ -36,8 +39,13 @@ struct TodayScreen: View {
         .bareRow(below: Theme.Space.x14)
       upcoming(summary)
       needsYou(summary)
+      doneToday(summary)
+      historyButton
     }
     .bareList()
+    .sheet(isPresented: $showHistory) {
+      HistoryScreen(store: store)
+    }
   }
 
   // MARK: Sections
@@ -93,6 +101,57 @@ struct TodayScreen: View {
     }
   }
 
+  /// Items done today stay on Today for the rest of the day as ticked rows.
+  @ViewBuilder
+  private func doneToday(_ summary: DaySummary) -> some View {
+    if !summary.doneToday.isEmpty {
+      let count = summary.doneToday.count + 1
+      Text("Done today, \(summary.doneToday.count)")
+        .textRole(.status)
+        .foregroundStyle(Theme.soft)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, Theme.Space.x12)
+        .padding(.bottom, Theme.Space.x8)
+        .padding(.horizontal, Theme.Space.x18)
+        .accessibilityAddTraits(.isHeader)
+        .cardRow(.first)
+      ForEach(Array(summary.doneToday.enumerated()), id: \.element.id) { index, item in
+        Button { editing = item } label: {
+          DoneRow(item: item, now: summary.now)
+        }
+        .buttonStyle(PressStyle())
+        .cardRow(CardPart.of(index: index + 1, count: count))
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) { delete(item) }
+        .accessibilityHint("Opens the editor. Swipe to delete.")
+      }
+    }
+  }
+
+  private var historyButton: some View {
+    Button { showHistory = true } label: {
+      HStack(spacing: Theme.Space.x10) {
+        Image(systemName: "clock.arrow.circlepath")
+          .font(.system(size: Theme.Size.controlIcon, weight: .medium))
+          .foregroundStyle(Theme.soft)
+          .accessibilityHidden(true)
+        Text("History, done in the last 7 days")
+          .textRole(.button)
+          .foregroundStyle(Theme.text)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right")
+          .font(.system(size: Theme.Size.controlIcon, weight: .medium))
+          .foregroundStyle(Theme.muted)
+          .accessibilityHidden(true)
+      }
+      .padding(.horizontal, Theme.Space.x18)
+      .frame(minHeight: Theme.Size.control)
+      .glassPanel()
+      .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+    }
+    .buttonStyle(PressStyle())
+    .bareRow(below: Theme.Space.x14)
+  }
+
   // MARK: Swipe actions
 
   @ViewBuilder
@@ -121,10 +180,11 @@ struct TodayScreen: View {
     return .calm
   }
 
+  /// Speaks the brief and then releases the audio session; ignored while a
+  /// conversation is running.
   private func brief(_ now: Date) {
     let text = Phrases.morningBrief(store.items, now: now, calendar: .current)
-    let speaker = self.speaker
-    Task { await speaker.say(text) }
+    conversation.speakBrief(text)
   }
 }
 

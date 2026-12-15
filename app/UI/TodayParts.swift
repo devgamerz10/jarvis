@@ -10,10 +10,19 @@ struct DaySummary {
   let upcoming: [Item]    // the next three still to come, any day
   let overdue: [Item]     // undone and past due, oldest first
   let next: Item?
+  let doneToday: [Item]   // meetings and reminders marked done today, latest first
 
   init(items: [Item], now: Date, calendar: Calendar = .current) {
     self.now = now
-    let open = items
+    // A repeating item shows at its current occurrence, never as overdue forever.
+    let current = Recurrence.rollForward(items, now: now, calendar: calendar)
+    doneToday = current
+      .filter { item in
+        guard item.kind != .note, let doneAt = item.doneAt else { return false }
+        return calendar.isDate(doneAt, inSameDayAs: now)
+      }
+      .sorted { ($0.doneAt ?? now) > ($1.doneAt ?? now) }
+    let open = current
       .filter { $0.kind != .note && $0.doneAt == nil && $0.due != nil }
       .sorted { ($0.due ?? now) < ($1.due ?? now) }
     today = open.filter { calendar.isDate($0.due ?? now, inSameDayAs: now) }
@@ -155,6 +164,37 @@ struct ItemRow: View {
     .padding(.vertical, Theme.Space.x13)
     .padding(.horizontal, Theme.Space.x18)
     .contentShape(Rectangle())
+  }
+}
+
+/// A done item: a tick, the title struck through, and when it was done.
+struct DoneRow: View {
+  let item: Item
+  let now: Date
+
+  var body: some View {
+    HStack(alignment: .center, spacing: Theme.Space.x12) {
+      Image(systemName: "checkmark.circle.fill")
+        .font(.system(size: Theme.Size.controlIcon, weight: .semibold))
+        .foregroundStyle(Theme.good)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: Theme.Space.x4) {
+        Text(Format.capitalized(item.title))
+          .textRole(.rowTitle)
+          .strikethrough(true, color: Theme.muted)
+          .foregroundStyle(Theme.soft)
+          .lineLimit(2)
+        Text("Done " + Format.day(item.doneAt ?? now, now: now) + " " + Format.time(item.doneAt ?? now))
+          .textRole(.meta)
+          .foregroundStyle(Theme.muted)
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.vertical, Theme.Space.x12)
+    .padding(.horizontal, Theme.Space.x18)
+    .contentShape(Rectangle())
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel("Done: \(item.title)")
   }
 }
 

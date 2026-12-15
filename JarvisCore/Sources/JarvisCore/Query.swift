@@ -20,7 +20,9 @@ public enum Query: Sendable {
         calendar: Calendar
     ) -> [Item] {
         let lower = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
-        let usable = items.filter { isUsable($0, now: now) }
+        // A repeating item is asked about at its current occurrence, not a stale one.
+        let usable = Recurrence.rollForward(items, now: now, calendar: calendar)
+            .filter { isUsable($0, now: now) }
 
         // "what's next", "next meeting", "next reminder"
         let wantsMeeting = lower.contains("next meeting")

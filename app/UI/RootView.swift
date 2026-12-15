@@ -1,4 +1,4 @@
-// The whole app: three tabs (Today, Notes, Status), the bottom bar with the
+// The whole app: Today, Clients, Money and More (Notes, Ideas, Meetings, Status), the bottom bar with the
 // talk button, and the Listening screen laid over everything while a
 // conversation runs. It closes itself a few seconds after Jarvis finishes.
 
@@ -13,6 +13,7 @@ struct RootView: View {
   @ObservedObject var conversation: Conversation
   @ObservedObject var metaStart: MetaStart
 
+  @ObservedObject private var capture = AppRuntime.shared.capture
   @State private var tab: RootTab = .today
   @State private var showListening = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -57,15 +58,41 @@ struct RootView: View {
     .preferredColorScheme(.dark)
     .tint(Theme.accent)
     .task(id: conversation.phase) { await follow(conversation.phase) }
+    .sheet(item: $capture.mode) { mode in
+      CaptureScreen(
+        mode: mode,
+        onCard: { fields in
+          _ = runtime.clients.addFromCard(
+            name: fields.name, company: fields.company,
+            phone: fields.phones.first, email: fields.emails.first)
+        },
+        onBill: { paise, merchant, date, isBusiness in
+          runtime.money.addFromBill(totalPaise: paise, merchant: merchant, date: date, isBusiness: isBusiness)
+        },
+        onPhotoNote: { text, data in runtime.savePhotoNote(text: text, imageData: data) },
+        onClose: { capture.mode = nil })
+    }
   }
+
+  private var runtime: AppRuntime { AppRuntime.shared }
 
   @ViewBuilder
   private var currentTab: some View {
     switch tab {
     case .today:
-      TodayScreen(store: store, listener: listener, speaker: speaker)
+      TodayScreen(store: store, listener: listener, speaker: speaker, conversation: conversation)
+    case .clients:
+      ClientsScreen(store: runtime.clients, speak: { text in conversation.speakBrief(text) })
+    case .money:
+      MoneyScreen(store: runtime.money)
+    case .more:
+      MoreScreen(tab: $tab, recaps: runtime.recaps, onCapture: { capture.mode = $0 })
     case .notes:
       NotesScreen(store: store)
+    case .ideas:
+      IdeasScreen(store: runtime.ideas)
+    case .recaps:
+      RecapsScreen(store: runtime.recaps)
     case .status:
       StatusScreen(notifier: notifier, listener: listener, metaStart: metaStart)
     }
@@ -98,7 +125,16 @@ struct RootView: View {
 }
 
 enum RootTab: Hashable {
-  case today, notes, status
+  case today, clients, money, more
+  // Reached from More; the bar keeps More lit while one of these is open.
+  case notes, ideas, recaps, status
+
+  var barTab: RootTab {
+    switch self {
+    case .notes, .ideas, .recaps, .status: return .more
+    default: return self
+    }
+  }
 }
 
 /// The floating glass bar: three tabs and the talk button.
@@ -109,9 +145,10 @@ private struct BottomBar: View {
   var body: some View {
     HStack(spacing: Theme.Space.x4) {
       TabButton(title: "Today", tab: .today, selection: $tab)
-      TabButton(title: "Notes", tab: .notes, selection: $tab)
-      TabButton(title: "Status", tab: .status, selection: $tab)
-      Spacer(minLength: Theme.Space.x8)
+      TabButton(title: "Clients", tab: .clients, selection: $tab)
+      TabButton(title: "Money", tab: .money, selection: $tab)
+      TabButton(title: "More", tab: .more, selection: $tab)
+      Spacer(minLength: Theme.Space.x4)
       TalkButton(action: onTalk)
     }
     .padding(Theme.Space.x8)
@@ -124,14 +161,16 @@ private struct TabButton: View {
   let tab: RootTab
   @Binding var selection: RootTab
 
-  private var selected: Bool { selection == tab }
+  private var selected: Bool { selection.barTab == tab }
 
   var body: some View {
     Button { selection = tab } label: {
       Text(title)
         .textRole(selected ? .tabSelected : .tab)
         .foregroundStyle(selected ? Theme.text : Theme.soft)
-        .padding(.horizontal, Theme.Space.x16)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .padding(.horizontal, Theme.Space.x12)
         .frame(minHeight: Theme.Size.tab)
         .background(
           Capsule(style: .continuous)

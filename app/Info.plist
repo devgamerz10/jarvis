@@ -57,6 +57,8 @@
 	<string>Jarvis connects to your Meta glasses over Bluetooth.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Jarvis listens through your glasses when you start it.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Jarvis photographs business cards and bills so it can read them on this iPhone.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Jarvis turns what you say into text on this iPhone.</string>
 	<key>UIBackgroundModes</key>

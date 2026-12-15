@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import JarvisCore
 
@@ -13,6 +14,11 @@ final class AppRuntime {
   let speaker = Speaker()
   let metaStart = MetaStart()
   let conversation: Conversation
+  let clients = ClientStore()
+  let money = MoneyStore()
+  let ideas = IdeaStore()
+  let recaps = RecapStore()
+  let capture = CaptureRequest()
 
   private var syncTask: Task<Void, Never>?
 
@@ -22,21 +28,96 @@ final class AppRuntime {
     notifier.soundName = { [speaker] alert in speaker.alertFile(for: alert) }
     store.onChange = { [weak self] _ in self?.resync() }
     metaStart.onInvoked = { [weak self] in self?.conversation.start() }
+
+    // A recap keeps transcribing between conversations: it lends the microphone
+    // while Jarvis listens and takes it back afterwards.
+    conversation.onStart = { [recaps] in if recaps.isRecording { recaps.holdMicrophone() } }
+    conversation.onEnd = { [recaps] in if recaps.isRecording { recaps.resumeMicrophone() } }
+    conversation.keepSession = { [recaps] in recaps.isRecording }
+    conversation.route = { [weak self] text in await self?.route(text) }
+    clients.upcomingTitles = { [store] client in
+      let name = client.name.lowercased()
+      return store.items
+        .filter { $0.doneAt == nil && $0.due != nil && $0.title.lowercased().contains(name) }
+        .sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
+        .map { $0.title }
+    }
   }
 
-  /// Writes the spoken alert sounds, then replaces every pending notification.
+  /// The other modules, tried in a fixed order. Each parser claims a sentence only
+  /// when its own trigger words are there; nil hands it to the reminder flow.
+  private func route(_ text: String) async -> String? {
+    let now = Date()
+    if let command = RecapCommand.parse(text) {
+      let sentence = await recaps.handle(command, now: now)
+      // Jarvis's own reply stays out of the transcript.
+      if recaps.isRecording { recaps.holdMicrophone() }
+      return sentence
+    }
+    if let command = CaptureCommand.parse(text) {
+      capture.mode = command
+      return CapturePhrases.opening(command)
+    }
+    if let idea = IdeaCommand.parse(text) {
+      return ideas.handle(idea, now: now)
+    }
+    if let command = MoneyCommand.parse(text) {
+      return money.handle(command, now: now)
+    }
+    if let command = ClientCommand.parse(text) {
+      return clients.handle(command, now: now)
+    }
+    return nil
+  }
+
+  /// A photo note becomes an ordinary note; the picture is kept beside the items file.
+  func savePhotoNote(text: String, imageData: Data) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let item = Item(kind: .note, title: trimmed.isEmpty ? "Photo note" : trimmed, due: nil, createdAt: Date())
+    store.apply(.save(item))
+    let folder =
+      FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("photos", isDirectory: true)
+    guard let folder else { return }
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try? imageData.write(to: folder.appendingPathComponent(item.id.uuidString + ".jpg"), options: .atomic)
+  }
+
+  /// Moves repeating items on, replaces every pending notification at once (with the
+  /// spoken sounds already written, the default sound otherwise), then writes any
+  /// missing spoken sounds and replaces the notifications again to use them.
   /// Called at launch, after every change, and when the app comes forward.
   func resync() {
+    store.rollForward(now: Date())
     syncTask?.cancel()
     syncTask = Task { [store, notifier, speaker] in
       await notifier.refreshAllowed()
+      if Task.isCancelled { return }
+      // Always reached: no sound file stands between a change and its alerts.
+      await notifier.sync(with: store.items)
+
       let planned = AlertPlan.pending(for: store.items, now: Date(), calendar: .current, limit: 64)
+      var wroteAny = false
       for alert in planned.alerts {
         if Task.isCancelled { return }
-        _ = await speaker.prepareAlertFile(for: alert)
+        if speaker.alertFile(for: alert) != nil { continue }
+        // A file that cannot be written within its timeout keeps the default sound;
+        // stop here rather than wait on every other one.
+        guard await speaker.prepareAlertFile(for: alert) != nil else { break }
+        wroteAny = true
       }
-      if Task.isCancelled { return }
+      if Task.isCancelled || !wroteAny { return }
       await notifier.sync(with: store.items)
     }
   }
+}
+
+/// What the camera sheet should open for; set by voice or by the More screen.
+@MainActor
+final class CaptureRequest: ObservableObject {
+  @Published var mode: CaptureCommand?
+}
+
+extension CaptureCommand: @retroactive Identifiable {
+  public var id: String { rawValue }
 }

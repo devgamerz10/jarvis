@@ -12,6 +12,8 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
 
   @Published private(set) var allowed: Bool = false
   @Published private(set) var dropped: Int = 0
+  /// The items left without an alert by iOS's limit of 64, as of the last sync.
+  private(set) var droppedIDs: Set<UUID> = []
 
   /// File name in Library/Sounds for the spoken alert; nil means the default sound.
   var soundName: ((PlannedAlert) -> String?)?
@@ -56,8 +58,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     let generation = syncGeneration
 
     let calendar = Calendar.current
-    let plan = AlertPlan.pending(for: items, now: Date(), calendar: calendar)
-    dropped = plan.dropped
+    let plan = AlertPlan.plan(for: items, now: Date(), calendar: calendar)
+    droppedIDs = plan.droppedItemIDs
+    dropped = plan.droppedItemIDs.count
 
     center.removeAllPendingNotificationRequests()
     for alert in plan.alerts {

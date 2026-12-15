@@ -166,13 +166,94 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(plan(heard), .refuse(sentence: Phrases.notCaught))
     }
 
-    func testCancelLast() {
+    // "Cancel that" is an undo of the store's last change (save, update or delete), so the
+    // planner no longer picks an item to remove; the store reverts its last change.
+    func testCancelThatIsAnUndoOfTheLastChange() {
         let item = existing("client call", due: date(18, 16))
         let other = existing("pay rent", due: date(19, 9))
         let heard = Heard(text: "cancel that", kind: .cancelLast, title: "")
-        XCTAssertEqual(plan(heard, items: [other, item], lastSavedID: item.id), .remove(item))
-        XCTAssertEqual(plan(heard, items: [other, item], lastSavedID: nil),
-                       .refuse(sentence: "I couldn't find that."))
+        XCTAssertEqual(plan(heard, items: [other, item], lastSavedID: item.id), .cancelLast)
+        XCTAssertEqual(plan(heard, items: [other, item], lastSavedID: nil), .cancelLast)
+        XCTAssertEqual(Phrases.confirmation(for: .cancelLast, now: now, calendar: calendar), "Cancelled.")
+    }
+
+    // A change that names no day keeps the item's own day.
+    func testChangeWithTimeOnlyKeepsTheItemsDay() {
+        let call = existing("client call", due: date(18, 16))   // Friday
+        let heard = Heard(text: "move the client call to 5 pm", kind: .change,
+                          title: "client call", detected: date(15, 17))   // the detector reads today
+        guard case .update(let item) = plan(heard, items: [call]) else { return XCTFail("expected update") }
+        XCTAssertEqual(item.due, date(18, 17))
+    }
+
+    // A change that names a day but no time keeps the item's own time.
+    func testChangeWithDayOnlyKeepsTheItemsTime() {
+        let call = existing("client call", due: date(15, 16))
+        let heard = Heard(text: "move the client call to Friday", kind: .change,
+                          title: "client call", detected: date(18, 12))
+        guard case .update(let item) = plan(heard, items: [call]) else { return XCTFail("expected update") }
+        XCTAssertEqual(item.due, date(18, 16))
+    }
+
+    func testChangeOfAnOverdueItemToAPastHourUsesTheNextDay() {
+        let call = existing("client call", due: date(14, 16))   // yesterday
+        let heard = Heard(text: "move the client call to 9 am", kind: .change,
+                          title: "client call", detected: date(15, 9))
+        guard case .update(let item) = plan(heard, items: [call]) else { return XCTFail("expected update") }
+        XCTAssertEqual(item.due, date(16, 9))
+    }
+
+    func testChangeClearsASnooze() {
+        var call = existing("client call", due: date(15, 16))
+        call.snoozedUntil = date(15, 10, 30)
+        let heard = Heard(text: "move the client call to 5 pm", kind: .change,
+                          title: "client call", detected: date(15, 17))
+        guard case .update(let item) = plan(heard, items: [call]) else { return XCTFail("expected update") }
+        XCTAssertNil(item.snoozedUntil)
+    }
+
+    // A new repeating item starts on a day its rule allows.
+    func testEveryWeekdaySaidOnSaturdayStartsOnMonday() {
+        let saturday = date(19, 10)
+        let heard = Heard(text: "remind me every weekday at 9 pm to log my hours", kind: .reminder,
+                          title: "log my hours", detected: date(19, 21))
+        let outcome = Planner.plan(heard, items: [], lastSavedID: nil, isFollowUp: false,
+                                   now: saturday, calendar: calendar)
+        guard case .save(let item) = outcome else { return XCTFail("expected save") }
+        XCTAssertEqual(item.repeatRule, .weekdays)
+        XCTAssertEqual(item.due, date(21, 21))
+    }
+
+    func testDailyReportIsNotARepeat() {
+        let heard = Heard(text: "remind me to send the daily report at 5 pm", kind: .reminder,
+                          title: "send the daily report", detected: date(15, 17))
+        guard case .save(let item) = plan(heard) else { return XCTFail("expected save") }
+        XCTAssertNil(item.repeatRule)
+    }
+
+    // Ask-back replies that carry a time win over the original's time.
+    func testPassedTimeThenElevenAmSavesTodayAtEleven() {
+        let first = Heard(text: "remind me to call today at 9 am", kind: .reminder,
+                          title: "call", detected: date(15, 9))
+        XCTAssertEqual(plan(first), .askBack(question: "That time has passed. When should it be?"))
+
+        let merged = TimeCheck.mergeReply(original: first.text, reply: "11 am")
+        XCTAssertEqual(merged, "remind me to call today at 11 am")
+        let second = Heard(text: merged, kind: .reminder, title: "call", detected: date(15, 11))
+        guard case .save(let item) = plan(second, isFollowUp: true) else { return XCTFail("expected save") }
+        XCTAssertEqual(item.due, date(15, 11))
+    }
+
+    func testFourOnFridayThenPmSavesFridayFourPm() {
+        let first = Heard(text: "remind me to call at 4 on Friday", kind: .reminder,
+                          title: "call", detected: date(18, 4))
+        XCTAssertEqual(plan(first), .askBack(question: "4 am or 4 pm?"))
+
+        let merged = TimeCheck.mergeReply(original: first.text, reply: "PM")
+        XCTAssertEqual(merged, "remind me to call at 4 pm on Friday")
+        let second = Heard(text: merged, kind: .reminder, title: "call", detected: date(18, 16))
+        guard case .save(let item) = plan(second, isFollowUp: true) else { return XCTFail("expected save") }
+        XCTAssertEqual(item.due, date(18, 16))
     }
 
     func testChangeWithOneMatchMovesToNewTime() {

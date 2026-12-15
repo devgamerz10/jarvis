@@ -28,7 +28,6 @@ final class Conversation: ObservableObject {
   private var flowID: UUID?
 
   private static let alertsOff = "Alerts are off, so I can't remind you."
-  private static let alertsFull = "I can only hold 16 alerts at once, so this one is saved without an alert."
   private static let stillUnsure = "I still can't tell which one, so I changed nothing."
 
   init(
@@ -45,11 +44,30 @@ final class Conversation: ObservableObject {
     self.understander = understander
   }
 
+  /// Tried before the reminder flow: the other modules (clients, money, ideas, meeting
+  /// recap, capture) claim a sentence by rule and return what to say, or nil to pass.
+  var route: ((String) async -> String?)?
+  /// Called as a conversation takes the microphone and again when it lets go.
+  var onStart: (() -> Void)?
+  var onEnd: (() -> Void)?
+  /// True while something else (a meeting recap) still needs the audio session.
+  var keepSession: () -> Bool = { false }
+
+  private func releaseSession() {
+    if keepSession() { return }
+    VoiceSession.close()
+  }
+
   /// Called by every start method; ignored while a conversation is running.
   func start() {
     guard phase == .idle, flow == nil else { return }
+    onStart?()
     let id = UUID()
     flowID = id
+    // A new conversation never shows the previous one's card or words.
+    lastOutcome = nil
+    lastSentence = ""
+    lastHeard = ""
     phase = .speaking
     flow = Task { [weak self] in
       await self?.run()
@@ -66,20 +84,37 @@ final class Conversation: ObservableObject {
     speaker.stop()
     phase = .idle
     mood = .calm
-    VoiceSession.close()
+    releaseSession()
+    onEnd?()
   }
 
+  /// The "Cancel that" button: undoes the store's last change, the same as saying it.
   func cancelLast() {
-    store.cancelLast()
-    lastSentence = "Cancelled."
+    let undone = store.cancelLast()
+    let sentence = undone ? Phrases.cancelled : Phrases.nothingToCancel
+    lastSentence = sentence
     Task { [weak self] in
       guard let self = self else { return }
       await self.notifier.sync(with: self.store.items)
       // Never talk over a running conversation.
       guard self.speakBack, self.phase == .idle, self.flow == nil else { return }
-      await self.speaker.say("Cancelled.")
+      await self.speaker.say(sentence)
       if self.phase == .idle && self.flow == nil {
-        VoiceSession.close()
+        releaseSession()
+      }
+    }
+  }
+
+  /// The morning brief button: speaks `text`, then lets go of the audio session.
+  /// Does nothing while a conversation is running.
+  func speakBrief(_ text: String) {
+    guard phase == .idle, flow == nil else { return }
+    Task { [weak self] in
+      guard let self = self else { return }
+      await self.speaker.say(text)
+      // A conversation that started meanwhile owns the session now.
+      if self.phase == .idle && self.flow == nil {
+        releaseSession()
       }
     }
   }
@@ -101,6 +136,13 @@ final class Conversation: ObservableObject {
 
     phase = .thinking
     mood = .think
+    if let route = route, let sentence = await route(text) {
+      guard !Task.isCancelled else { return }
+      lastHeard = text
+      mood = .happy
+      await say(sentence, always: false)
+      return
+    }
     var heard = await understand(text)
     guard !Task.isCancelled else { return }
     var outcome = plan(heard, isFollowUp: false)
@@ -114,8 +156,19 @@ final class Conversation: ObservableObject {
         // The reply names which one; its words narrow the title match.
         heard.title = Planner.merged(original: heard.title, answer: reply)
       } else {
-        heard.text = Planner.merged(original: heard.text, answer: reply)
-        heard.detected = DateFinder.date(in: heard.text, now: Date())
+        // The reply's time and day words replace the original's ("11 am", "PM").
+        // The date is read from the reply first when it holds a whole date by itself,
+        // then from the merged sentence.
+        let original = heard.text
+        let now = Date()
+        heard.text = TimeCheck.mergeReply(original: original, reply: reply)
+        heard.detected = nil
+        for text in TimeCheck.dateTexts(original: original, reply: reply) {
+          if let date = DateFinder.date(in: text, now: now) {
+            heard.detected = date
+            break
+          }
+        }
       }
       outcome = plan(heard, isFollowUp: true)
       if case .choose = outcome {
@@ -151,6 +204,14 @@ final class Conversation: ObservableObject {
       guard !Task.isCancelled else { return }
       mood = .happy
       await say(sentence, always: true)
+
+    case .cancelLast:
+      // "Cancel that": the same undo as the button.
+      let undone = store.cancelLast()
+      await notifier.sync(with: store.items)
+      guard !Task.isCancelled else { return }
+      mood = undone ? .happy : .oops
+      await say(undone ? Phrases.cancelled : Phrases.nothingToCancel, always: !undone)
 
     case .refuse, .askBack, .choose:
       mood = .oops
@@ -203,7 +264,7 @@ final class Conversation: ObservableObject {
     Planner.plan(
       heard,
       items: store.items,
-      lastSavedID: store.lastSavedID,
+      lastSavedID: nil,
       isFollowUp: isFollowUp,
       now: Date(),
       calendar: calendar
@@ -224,7 +285,8 @@ final class Conversation: ObservableObject {
     flow = nil
     flowID = nil
     phase = .idle
-    VoiceSession.close()
+    releaseSession()
+    onEnd?()
   }
 
   // MARK: - Helpers
@@ -246,7 +308,8 @@ final class Conversation: ObservableObject {
     }
     guard item.due != nil, item.doneAt == nil else { return nil }
     if !notifier.allowed { return Self.alertsOff }
-    if notifier.dropped > 0 { return Self.alertsFull }
+    // Only when this very item got no alert, not when some other item did not.
+    if notifier.droppedIDs.contains(item.id) { return Phrases.savedWithoutAlert }
     return nil
   }
 

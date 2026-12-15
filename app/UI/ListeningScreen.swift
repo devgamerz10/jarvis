@@ -128,6 +128,7 @@ private struct OutcomeCard: View {
     case .answer: return "Answer"
     case .askBack, .choose: return "Need more"
     case .refuse: return "Not saved"
+    case .cancelLast: return "Cancelled"
     }
   }
 

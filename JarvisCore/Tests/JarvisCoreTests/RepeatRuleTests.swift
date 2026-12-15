@@ -59,6 +59,90 @@ final class RepeatRuleTests: XCTestCase {
         XCTAssertEqual(RepeatRule.parse(""), .none)
     }
 
+    func testRepeatWordsBeforeANounAreNotRepeats() {
+        XCTAssertEqual(RepeatRule.parse("remind me to send the daily report at 5 pm"), .none)
+        XCTAssertEqual(RepeatRule.parse("review the monthly report on Friday at 4 pm"), .none)
+        XCTAssertEqual(RepeatRule.parse("call each client at 4 pm"), .none)
+        XCTAssertEqual(RepeatRule.parse("check the weekly numbers tomorrow at 9 am"), .none)
+    }
+
+    func testRepeatAdverbsAtTheEndOrBeforeAtOrFrom() {
+        XCTAssertEqual(RepeatRule.parse("take my pills daily"), .rule(.daily))
+        XCTAssertEqual(RepeatRule.parse("take my pills daily."), .rule(.daily))
+        XCTAssertEqual(RepeatRule.parse("take my pills daily from tomorrow"), .rule(.daily))
+        XCTAssertEqual(RepeatRule.parse("send the report weekly at 5 pm"), .unsupported)
+        XCTAssertEqual(RepeatRule.parse("pay the bill monthly"), .unsupported)
+    }
+
+    func testEachNeedsADayWeekMonthOrWeekday() {
+        XCTAssertEqual(RepeatRule.parse("each Monday at 10 am"), .rule(.weekly(weekday: 2)))
+        XCTAssertEqual(RepeatRule.parse("each weekday at 9 am"), .rule(.weekdays))
+        XCTAssertEqual(RepeatRule.parse("each month on the 5th"), .rule(.monthly(day: 5)))
+    }
+
+    func testRuleAllowsOnlyItsOwnDays() {
+        let saturday = makeDate(2026, 12, 19, 21, 0, calendar: kolkata)
+        let monday = makeDate(2026, 12, 21, 21, 0, calendar: kolkata)
+        XCTAssertFalse(RepeatRule.weekdays.allows(saturday, calendar: kolkata))
+        XCTAssertTrue(RepeatRule.weekdays.allows(monday, calendar: kolkata))
+        XCTAssertEqual(RepeatRule.weekdays.firstOccurrence(onOrAfter: saturday, calendar: kolkata), monday)
+        XCTAssertEqual(RepeatRule.weekdays.firstOccurrence(onOrAfter: monday, calendar: kolkata), monday)
+        let feb28 = makeDate(2027, 2, 28, 9, 0, calendar: kolkata)
+        XCTAssertTrue(RepeatRule.monthly(day: 31).allows(feb28, calendar: kolkata))
+    }
+
+    // MARK: - Rolling a repeating item forward
+
+    private func daily(due: Date, doneAt: Date? = nil, snoozedUntil: Date? = nil) -> Item {
+        Item(kind: .reminder, title: "pills", due: due, repeatRule: .daily, doneAt: doneAt,
+             createdAt: makeDate(2026, 12, 1, 9, 0, calendar: kolkata), snoozedUntil: snoozedUntil)
+    }
+
+    func testRepeatingItemRollsForwardOnceMoreThanFifteenMinutesPast() {
+        let due = makeDate(2026, 12, 15, 9, 0, calendar: kolkata)
+        let item = daily(due: due)
+        let at9_15 = makeDate(2026, 12, 15, 9, 15, calendar: kolkata)
+        XCTAssertEqual(Recurrence.rollForward(item, now: at9_15, calendar: kolkata), item)
+        let at9_16 = makeDate(2026, 12, 15, 9, 16, calendar: kolkata)
+        XCTAssertEqual(Recurrence.rollForward(item, now: at9_16, calendar: kolkata).due,
+                       makeDate(2026, 12, 16, 9, 0, calendar: kolkata))
+    }
+
+    func testLongStaleRepeatingItemRollsToItsNextOccurrence() {
+        let item = daily(due: makeDate(2026, 12, 1, 21, 0, calendar: kolkata))
+        let now = makeDate(2026, 12, 15, 10, 20, calendar: kolkata)
+        XCTAssertEqual(Recurrence.rollForward(item, now: now, calendar: kolkata).due,
+                       makeDate(2026, 12, 15, 21, 0, calendar: kolkata))
+    }
+
+    func testDoneRepeatingItemRollsForwardAndIsNotDone() {
+        let now = makeDate(2026, 12, 15, 10, 20, calendar: kolkata)
+        let item = daily(due: makeDate(2026, 12, 15, 21, 0, calendar: kolkata), doneAt: now,
+                         snoozedUntil: makeDate(2026, 12, 15, 21, 10, calendar: kolkata))
+        let rolled = Recurrence.rollForward(item, now: now, calendar: kolkata)
+        XCTAssertEqual(rolled.due, makeDate(2026, 12, 16, 21, 0, calendar: kolkata))
+        XCTAssertNil(rolled.doneAt)
+        XCTAssertNil(rolled.snoozedUntil)
+    }
+
+    func testSnoozedOccurrenceStaysCurrentUntilItsSnoozeIsPast() {
+        let item = daily(due: makeDate(2026, 12, 15, 9, 0, calendar: kolkata),
+                         snoozedUntil: makeDate(2026, 12, 15, 9, 20, calendar: kolkata))
+        let at9_30 = makeDate(2026, 12, 15, 9, 30, calendar: kolkata)
+        XCTAssertEqual(Recurrence.rollForward(item, now: at9_30, calendar: kolkata), item)
+        let at9_40 = makeDate(2026, 12, 15, 9, 40, calendar: kolkata)
+        let rolled = Recurrence.rollForward(item, now: at9_40, calendar: kolkata)
+        XCTAssertEqual(rolled.due, makeDate(2026, 12, 16, 9, 0, calendar: kolkata))
+        XCTAssertNil(rolled.snoozedUntil)
+    }
+
+    func testOneOffItemsNeverRoll() {
+        let now = makeDate(2026, 12, 15, 10, 20, calendar: kolkata)
+        let oneOff = Item(kind: .reminder, title: "x", due: makeDate(2026, 12, 1, 9, 0, calendar: kolkata),
+                          doneAt: now, createdAt: now)
+        XCTAssertEqual(Recurrence.rollForward(oneOff, now: now, calendar: kolkata), oneOff)
+    }
+
     func testWeekdaysSkipsWeekend() {
         let friday = makeDate(2026, 12, 18, 21, 0, calendar: kolkata)
         let expected = makeDate(2026, 12, 21, 21, 0, calendar: kolkata)
