@@ -1,0 +1,287 @@
+// One recap: the summary, the action items with tick boxes, and the full
+// transcript folded away. Share sends the whole recap as plain text.
+
+import JarvisCore
+import SwiftUI
+
+struct RecapDetailScreen: View {
+  @ObservedObject var store: RecapStore
+  let recapID: UUID
+
+  @Environment(\.dismiss) private var dismiss
+  @State private var renaming = false
+  @State private var nameDraft = ""
+  @State private var confirmingDelete = false
+  @State private var showsTranscript = false
+
+  var body: some View {
+    NavigationStack {
+      Group {
+        if let recap = store.recap(recapID) {
+          page(recap)
+        } else {
+          Text("This recap was deleted.")
+            .textRole(.body)
+            .foregroundStyle(Theme.soft)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+      }
+      .background(Backdrop(layout: .notes))
+      .navigationTitle("")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar { toolbar }
+      .alert("Rename recap", isPresented: $renaming) {
+        TextField("Title", text: $nameDraft)
+        Button("Cancel", role: .cancel) {}
+        Button("Save") { store.rename(recapID, to: nameDraft) }
+      }
+      .confirmationDialog("Delete this recap?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+        Button("Delete", role: .destructive) {
+          store.delete(recapID)
+          dismiss()
+        }
+      } message: {
+        Text("The summary and the transcript are removed from this phone.")
+      }
+    }
+    .tint(Theme.accent)
+    .preferredColorScheme(.dark)
+  }
+
+  @ToolbarContentBuilder
+  private var toolbar: some ToolbarContent {
+    ToolbarItem(placement: .cancellationAction) {
+      Button("Done") { dismiss() }
+    }
+    if let recap = store.recap(recapID) {
+      ToolbarItem(placement: .primaryAction) {
+        ShareLink(item: shareText(recap), subject: Text(recap.title)) {
+          Image(systemName: "square.and.arrow.up")
+        }
+        .accessibilityLabel("Share recap as text")
+      }
+      ToolbarItem(placement: .primaryAction) {
+        Menu {
+          Button {
+            nameDraft = recap.title
+            renaming = true
+          } label: {
+            Label("Rename", systemImage: "pencil")
+          }
+          Button(role: .destructive) {
+            confirmingDelete = true
+          } label: {
+            Label("Delete", systemImage: "trash")
+          }
+        } label: {
+          Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("More")
+      }
+    }
+  }
+
+  private func shareText(_ recap: Recap) -> String {
+    let dateLine = Format.longDate(recap.startedAt) + " " + Format.time(recap.startedAt)
+    return RecapExport.text(recap, dateLine: dateLine)
+  }
+
+  private func page(_ recap: Recap) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Theme.Space.x16) {
+        DetailHeader(recap: recap)
+        if store.summarisingID == recap.id {
+          SummarisingPanel()
+        } else if recap.summary.isEmpty {
+          NotePanel(text: recap.note ?? RecapPhrases.summaryUnavailable)
+        } else {
+          SummaryPanel(points: recap.summary)
+        }
+        if !recap.actions.isEmpty {
+          ActionsPanel(recap: recap) { index in
+            store.toggleAction(recap.id, index: index)
+          }
+        }
+        TranscriptPanel(text: recap.transcript, expanded: $showsTranscript)
+      }
+      .padding(.horizontal, Theme.Space.gutter)
+      .padding(.top, Theme.Space.x8)
+      .padding(.bottom, Theme.Space.x32)
+    }
+  }
+}
+
+// MARK: - Parts
+
+private struct DetailHeader: View {
+  let recap: Recap
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Theme.Space.x6) {
+      Text(recap.title)
+        .textRole(.title)
+        .foregroundStyle(Theme.text)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityAddTraits(.isHeader)
+      Text(Format.dayTime(recap.startedAt, now: Date()) + " \u{00B7} " + RecapFormat.duration(recap.durationSeconds))
+        .textRole(.meta)
+        .foregroundStyle(Theme.muted)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// A heading inside a panel ("Summary", "Actions").
+private struct PanelHeading: View {
+  let text: String
+
+  var body: some View {
+    Text(text)
+      .textRole(.label)
+      .foregroundStyle(Theme.muted)
+      .accessibilityAddTraits(.isHeader)
+  }
+}
+
+private struct SummaryPanel: View {
+  let points: [String]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Theme.Space.x12) {
+      PanelHeading(text: "Summary")
+      ForEach(Array(points.enumerated()), id: \.offset) { pair in
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x10) {
+          Circle()
+            .fill(Theme.accent)
+            .frame(width: Theme.Size.pastDot, height: Theme.Size.pastDot)
+            .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + Theme.Space.x4 }
+            .accessibilityHidden(true)
+          Text(pair.element)
+            .textRole(.body)
+            .foregroundStyle(Theme.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, Theme.Space.x16)
+    .padding(.horizontal, Theme.Space.x18)
+    .glassPanel()
+  }
+}
+
+private struct ActionsPanel: View {
+  let recap: Recap
+  let onToggle: (Int) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Theme.Space.x4) {
+      PanelHeading(text: "Actions")
+        .padding(.bottom, Theme.Space.x4)
+      ForEach(Array(recap.actions.enumerated()), id: \.offset) { pair in
+        let done = recap.doneActions.contains(pair.offset)
+        Button { onToggle(pair.offset) } label: {
+          HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x12) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+              .font(.system(size: Theme.Size.controlIcon))
+              .foregroundStyle(done ? Theme.good : Theme.muted)
+            Text(pair.element)
+              .textRole(.body)
+              .foregroundStyle(done ? Theme.muted : Theme.text)
+              .strikethrough(done, color: Theme.muted)
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .frame(minHeight: Theme.Size.touch)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(pair.element)
+        .accessibilityValue(done ? "Done" : "Not done")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Double-tap to tick or untick.")
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, Theme.Space.x14)
+    .padding(.horizontal, Theme.Space.x18)
+    .glassPanel()
+  }
+}
+
+private struct NotePanel: View {
+  let text: String
+
+  var body: some View {
+    Label {
+      Text(text)
+        .fixedSize(horizontal: false, vertical: true)
+    } icon: {
+      Image(systemName: "exclamationmark.circle")
+        .foregroundStyle(Theme.warning)
+    }
+    .textRole(.body)
+    .foregroundStyle(Theme.soft)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, Theme.Space.x16)
+    .padding(.horizontal, Theme.Space.x18)
+    .glassPanel()
+  }
+}
+
+private struct SummarisingPanel: View {
+  var body: some View {
+    HStack(spacing: Theme.Space.x12) {
+      ProgressView()
+        .tint(Theme.accent)
+      Text("Writing the summary. The transcript is already saved.")
+        .textRole(.body)
+        .foregroundStyle(Theme.soft)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, Theme.Space.x16)
+    .padding(.horizontal, Theme.Space.x18)
+    .glassPanel()
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// The full transcript, folded away until asked for.
+private struct TranscriptPanel: View {
+  let text: String
+  @Binding var expanded: Bool
+
+  var body: some View {
+    DisclosureGroup(isExpanded: $expanded) {
+      Text(text.isEmpty ? "Nothing was heard." : text)
+        .textRole(.body)
+        .foregroundStyle(Theme.soft)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, Theme.Space.x12)
+    } label: {
+      HStack(spacing: Theme.Space.x8) {
+        Text("Transcript")
+          .textRole(.label)
+          .foregroundStyle(Theme.muted)
+        Spacer(minLength: Theme.Space.x8)
+        Text(Format.count(wordCount, "word"))
+          .textRole(.meta)
+          .foregroundStyle(Theme.muted)
+      }
+      .frame(minHeight: Theme.Size.touch)
+    }
+    .tint(Theme.muted)
+    .padding(.vertical, Theme.Space.x6)
+    .padding(.horizontal, Theme.Space.x18)
+    .glassPanel()
+  }
+
+  private var wordCount: Int {
+    text.split(whereSeparator: { $0.isWhitespace }).count
+  }
+}

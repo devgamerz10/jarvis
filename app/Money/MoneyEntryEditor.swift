@@ -1,0 +1,216 @@
+// Add or edit one money entry by hand: amount, expense or income, category,
+// business or personal, note and date. Opens as a sheet from Money.
+
+import JarvisCore
+import SwiftUI
+
+struct MoneyEntryEditor: View {
+  let isNew: Bool
+  let onSave: (MoneyEntry) -> Void
+  let onDelete: (() -> Void)?
+
+  private let id: UUID
+  @State private var amountText: String
+  @State private var isIncome: Bool
+  @State private var category: MoneyCategory
+  @State private var isBusiness: Bool
+  @State private var note: String
+  @State private var date: Date
+  @Environment(\.dismiss) private var dismiss
+
+  /// `entry` nil adds a new expense dated `now`.
+  init(
+    entry: MoneyEntry?,
+    now: Date = Date(),
+    onSave: @escaping (MoneyEntry) -> Void,
+    onDelete: (() -> Void)? = nil
+  ) {
+    self.isNew = entry == nil
+    self.onSave = onSave
+    self.onDelete = onDelete
+    id = entry?.id ?? UUID()
+    _amountText = State(initialValue: entry.map { Self.typed($0.paise) } ?? "")
+    _isIncome = State(initialValue: entry?.isIncome ?? false)
+    _category = State(initialValue: entry?.category ?? .food)
+    _isBusiness = State(initialValue: entry?.isBusiness ?? false)
+    _note = State(initialValue: entry?.note ?? "")
+    _date = State(initialValue: entry?.date ?? now)
+  }
+
+  /// 45050 -> "450.50", 45000 -> "450": plain digits that are easy to edit.
+  private static func typed(_ paise: Int) -> String {
+    let cents = paise % 100
+    let whole = String(paise / 100)
+    if cents == 0 { return whole }
+    return whole + "." + (cents < 10 ? "0" : "") + String(cents)
+  }
+
+  private var paise: Int? { MoneyRules.typedAmount(amountText) }
+
+  private var categories: [MoneyCategory] {
+    isIncome ? MoneyCategory.incomeCategories : MoneyCategory.expenseCategories
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section("Amount") {
+          HStack(spacing: Theme.Space.x6) {
+            Text(verbatim: "₹")
+              .foregroundStyle(Theme.muted)
+              .accessibilityHidden(true)
+            TextField("0", text: $amountText)
+              .keyboardType(.decimalPad)
+              .monospacedDigit()
+              .accessibilityLabel("Amount in rupees")
+          }
+          Picker("Kind", selection: $isIncome) {
+            Text("Expense").tag(false)
+            Text("Income").tag(true)
+          }
+          .pickerStyle(.segmented)
+        }
+        Section {
+          Picker("Category", selection: $category) {
+            ForEach(categories) { option in
+              Text(verbatim: option.name).tag(option)
+            }
+          }
+          Toggle("Business", isOn: $isBusiness)
+          TextField("Note", text: $note)
+          DatePicker("Date", selection: $date, displayedComponents: .date)
+        }
+        if let onDelete {
+          Section {
+            Button("Delete", role: .destructive) {
+              onDelete()
+              dismiss()
+            }
+          }
+        }
+      }
+      .scrollContentBackground(.hidden)
+      .background(Theme.ground)
+      .navigationTitle(isNew ? "New entry" : "Entry")
+      .navigationBarTitleDisplayMode(.inline)
+      .onChange(of: isIncome) { _, income in
+        let allowed = income ? MoneyCategory.incomeCategories : MoneyCategory.expenseCategories
+        if !allowed.contains(category) {
+          category = income ? .consulting : .food
+        }
+        if isNew { isBusiness = income && category == .consulting }
+      }
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Save") { save() }
+            .disabled(paise == nil)
+        }
+      }
+    }
+    .tint(Theme.accent)
+    .presentationDetents([.large])
+    .preferredColorScheme(.dark)
+  }
+
+  private func save() {
+    guard let paise = paise else { return }
+    onSave(MoneyEntry(
+      id: id,
+      paise: paise,
+      isIncome: isIncome,
+      isBusiness: isBusiness,
+      category: category,
+      note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+      date: date))
+    dismiss()
+  }
+}
+
+/// Set or change the monthly budget of one spending category.
+struct MoneyBudgetEditor: View {
+  let isNew: Bool
+  let choices: [MoneyCategory]
+  let onSave: (MoneyCategory, Int) -> Void
+  let onRemove: (() -> Void)?
+
+  @State private var category: MoneyCategory
+  @State private var amountText: String
+  @Environment(\.dismiss) private var dismiss
+
+  /// `budget` nil picks from `free`, the spending categories with no budget yet.
+  init(
+    budget: Budget?,
+    free: [MoneyCategory],
+    onSave: @escaping (MoneyCategory, Int) -> Void,
+    onRemove: (() -> Void)? = nil
+  ) {
+    isNew = budget == nil
+    choices = budget.map { [$0.category] } ?? free
+    self.onSave = onSave
+    self.onRemove = onRemove
+    _category = State(initialValue: budget?.category ?? free.first ?? .food)
+    _amountText = State(initialValue: budget.map { String($0.monthlyPaise / 100) } ?? "")
+  }
+
+  private var paise: Int? { MoneyRules.typedAmount(amountText) }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section {
+          if isNew {
+            Picker("Category", selection: $category) {
+              ForEach(choices) { option in
+                Text(verbatim: option.name).tag(option)
+              }
+            }
+          } else {
+            LabeledContent("Category", value: category.name)
+          }
+          HStack(spacing: Theme.Space.x6) {
+            Text(verbatim: "₹")
+              .foregroundStyle(Theme.muted)
+              .accessibilityHidden(true)
+            TextField("Each month", text: $amountText)
+              .keyboardType(.decimalPad)
+              .monospacedDigit()
+              .accessibilityLabel("Monthly budget in rupees")
+          }
+        } footer: {
+          Text("Jarvis tells you when a category reaches 80 percent of its budget, and again when it goes over.")
+        }
+        if let onRemove {
+          Section {
+            Button("Remove budget", role: .destructive) {
+              onRemove()
+              dismiss()
+            }
+          }
+        }
+      }
+      .scrollContentBackground(.hidden)
+      .background(Theme.ground)
+      .navigationTitle(isNew ? "New budget" : "\(category.name) budget")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Save") {
+            guard let paise = paise else { return }
+            onSave(category, paise)
+            dismiss()
+          }
+          .disabled(paise == nil || choices.isEmpty)
+        }
+      }
+    }
+    .tint(Theme.accent)
+    .presentationDetents([.medium, .large])
+    .preferredColorScheme(.dark)
+  }
+}

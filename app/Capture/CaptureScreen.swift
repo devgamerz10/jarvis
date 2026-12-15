@@ -1,0 +1,213 @@
+// Capture, shown as a sheet: take or choose a photo of a business card, a bill
+// or anything for a photo note; Jarvis reads the text on the phone and fills in
+// the fields; the person checks them and saves. Results go back through the
+// closures; this screen writes to no store itself.
+
+import JarvisCore
+import PhotosUI
+import SwiftUI
+import UIKit
+
+struct CaptureScreen: View {
+  let onCard: (CardFields) -> Void
+  let onBill: (_ totalPaise: Int, _ merchant: String, _ date: Date, _ isBusiness: Bool) -> Void
+  let onPhotoNote: (_ text: String, _ imageData: Data) -> Void
+  let onClose: () -> Void
+
+  @StateObject private var model: CaptureModel
+  @State private var showCamera = false
+  @State private var libraryItem: PhotosPickerItem?
+
+  /// Save hands the result to the matching closure, then calls `onClose`.
+  init(
+    mode: CaptureCommand,
+    onCard: @escaping (CardFields) -> Void = { _ in },
+    onBill: @escaping (_ totalPaise: Int, _ merchant: String, _ date: Date, _ isBusiness: Bool) -> Void = { _, _, _, _ in },
+    onPhotoNote: @escaping (_ text: String, _ imageData: Data) -> Void = { _, _ in },
+    onClose: @escaping () -> Void
+  ) {
+    self.onCard = onCard
+    self.onBill = onBill
+    self.onPhotoNote = onPhotoNote
+    self.onClose = onClose
+    _model = StateObject(wrappedValue: CaptureModel(mode: mode))
+  }
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Theme.Space.x16) {
+        CaptureTopBar(mood: mood, line: statusLine, onClose: onClose)
+        Text(heading)
+          .textRole(.title)
+          .foregroundStyle(Theme.text)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityAddTraits(.isHeader)
+        CapturePhotoSlot(
+          photo: model.photo,
+          aspect: model.mode == .card ? 16.0 / 9.0 : 4.0 / 3.0,
+          isReading: model.phase == .reading,
+          label: photoLabel)
+        if model.phase == .ready {
+          result
+        }
+      }
+      .padding(.horizontal, Theme.Space.gutter)
+      .padding(.top, Theme.Space.x16)
+      .padding(.bottom, Theme.Space.x16)
+    }
+    .scrollDismissesKeyboard(.interactively)
+    .safeAreaInset(edge: .bottom) { CaptureFoot { footButtons } }
+    .background(Backdrop(layout: .notes))
+    .environment(\.colorScheme, .dark)
+    .tint(Theme.accent)
+    .fullScreenCover(isPresented: $showCamera) {
+      CameraPicker { image in
+        showCamera = false
+        if let image { model.use(image) }
+      }
+      .ignoresSafeArea()
+    }
+    .onChange(of: libraryItem) { _, item in
+      load(item)
+    }
+  }
+
+  // MARK: Parts
+
+  @ViewBuilder
+  private var result: some View {
+    switch model.mode {
+    case .card: CardPanel(form: $model.card)
+    case .bill: BillPanel(form: $model.bill)
+    case .photoNote: NotePanel(text: $model.noteText)
+    }
+  }
+
+  @ViewBuilder
+  private var footButtons: some View {
+    if model.phase == .waiting {
+      PhotosPicker(selection: $libraryItem, matching: .images) {
+        CaptureButtonLabel(title: "Choose photo", symbol: "photo.on.rectangle", isMain: false)
+      }
+      .buttonStyle(PressStyle())
+      Button { showCamera = true } label: {
+        CaptureButtonLabel(title: CameraPicker.hasCamera ? "Take photo" : "Open photos", symbol: "camera", isMain: true)
+      }
+      .buttonStyle(PressStyle())
+    } else {
+      Button { model.clear() } label: {
+        CaptureButtonLabel(title: "Retake", symbol: "arrow.counterclockwise", isMain: false)
+      }
+      .buttonStyle(PressStyle())
+      .accessibilityHint("Clears this photo so you can take or choose another.")
+      Button(action: save) {
+        CaptureButtonLabel(title: saveTitle, symbol: nil, isMain: true, isEnabled: model.canSave)
+      }
+      .buttonStyle(PressStyle())
+      .disabled(!model.canSave)
+    }
+  }
+
+  // MARK: Words
+
+  private var heading: String {
+    switch model.mode {
+    case .card: return "New contact read from the card"
+    case .bill: return "Bill read from the photo"
+    case .photoNote: return "Photo note"
+    }
+  }
+
+  private var thing: String {
+    switch model.mode {
+    case .card: return "the card"
+    case .bill: return "the bill"
+    case .photoNote: return "the photo"
+    }
+  }
+
+  private var photoLabel: String {
+    switch model.mode {
+    case .card: return "Photo of the card"
+    case .bill: return "Photo of the bill"
+    case .photoNote: return "Photo for the note"
+    }
+  }
+
+  private var saveTitle: String {
+    switch model.mode {
+    case .card: return "Save contact"
+    case .bill: return "Save bill"
+    case .photoNote: return "Save note"
+    }
+  }
+
+  private var mood: MascotMood {
+    switch model.phase {
+    case .waiting: return .calm
+    case .reading: return .think
+    case .ready: return model.readNothing ? .oops : .happy
+    }
+  }
+
+  private var statusLine: String {
+    switch model.phase {
+    case .waiting:
+      return model.mode == .photoNote ? "Take a photo, or choose one." : "Take a photo of \(thing), or choose one."
+    case .reading:
+      return "Reading \(thing)."
+    case .ready:
+      if model.readNothing { return CapturePhrases.nothingRead }
+      switch model.mode {
+      case .card: return "Check the details, then save."
+      case .bill: return "Check the amount, then save."
+      case .photoNote: return "Check the text, then save."
+      }
+    }
+  }
+
+  // MARK: Actions
+
+  private func load(_ item: PhotosPickerItem?) {
+    guard let item else { return }
+    Task {
+      if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+        model.use(image)
+      }
+      libraryItem = nil
+    }
+  }
+
+  private func save() {
+    switch model.mode {
+    case .card:
+      onCard(model.card.fields)
+    case .bill:
+      guard let paise = model.bill.paise, paise > 0 else { return }
+      let merchant = model.bill.merchant.trimmingCharacters(in: .whitespacesAndNewlines)
+      onBill(paise, merchant, model.bill.date, model.bill.isBusiness)
+    case .photoNote:
+      guard let data = model.photoData() else { return }
+      onPhotoNote(model.noteText.trimmingCharacters(in: .whitespacesAndNewlines), data)
+    }
+    onClose()
+  }
+}
+
+/// The foot of the screen: two buttons side by side over a soft fade of the
+/// ground, so text scrolling beneath stays out of the way. Not glass.
+private struct CaptureFoot<Buttons: View>: View {
+  @ViewBuilder let buttons: Buttons
+
+  var body: some View {
+    HStack(spacing: Theme.Space.x10) {
+      buttons
+    }
+    .padding(.horizontal, Theme.Space.gutter)
+    .padding(.top, Theme.Space.x16)
+    .padding(.bottom, Theme.Space.x8)
+    .background(
+      LinearGradient(colors: [Theme.ground.opacity(0), Theme.ground], startPoint: .top, endPoint: .bottom)
+        .ignoresSafeArea())
+  }
+}
