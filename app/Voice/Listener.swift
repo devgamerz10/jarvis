@@ -51,6 +51,21 @@ final class Listener: ObservableObject {
   @Published private(set) var inputName: String = ""
   @Published private(set) var isBluetooth: Bool = false
 
+  /// Reads whether the glasses are available as a microphone without opening it,
+  /// so the screens are right before the first conversation. The category is set
+  /// (not activated) because Bluetooth inputs are only listed under play-and-record.
+  func refreshRoute() {
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+    if let glasses = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
+      inputName = glasses.portName
+      isBluetooth = true
+    } else {
+      inputName = session.availableInputs?.first?.portName ?? ""
+      isBluetooth = false
+    }
+  }
+
   /// Silence or noise only: give up after this long instead of holding the mic for maxSeconds.
   private let noSpeechSeconds: Double = 8
   private var stopRequested = false

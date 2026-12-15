@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import JarvisCore
@@ -21,6 +22,7 @@ final class AppRuntime {
   let capture = CaptureRequest()
 
   private var syncTask: Task<Void, Never>?
+  private var routeWatch: NSObjectProtocol?
 
   private init() {
     conversation = Conversation(store: store, notifier: notifier, listener: listener, speaker: speaker)
@@ -35,6 +37,15 @@ final class AppRuntime {
     conversation.onEnd = { [recaps] in if recaps.isRecording { recaps.resumeMicrophone() } }
     conversation.keepSession = { [recaps] in recaps.isRecording }
     conversation.route = { [weak self] text in await self?.route(text) }
+    // Glasses connecting or dropping changes the audio route; keep the screens current.
+    routeWatch = NotificationCenter.default.addObserver(
+      forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.conversation.phase == .idle else { return }
+        self.listener.refreshRoute()
+      }
+    }
     clients.upcomingTitles = { [store] client in
       let name = client.name.lowercased()
       return store.items
@@ -88,6 +99,7 @@ final class AppRuntime {
   /// missing spoken sounds and replaces the notifications again to use them.
   /// Called at launch, after every change, and when the app comes forward.
   func resync() {
+    if conversation.phase == .idle { listener.refreshRoute() }
     store.rollForward(now: Date())
     syncTask?.cancel()
     syncTask = Task { [store, notifier, speaker] in
