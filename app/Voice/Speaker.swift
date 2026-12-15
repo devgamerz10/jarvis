@@ -1,0 +1,209 @@
+import AVFoundation
+import Foundation
+import JarvisCore
+
+@MainActor
+final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
+  private let synthesizer = AVSpeechSynthesizer()
+  private let fileWriter = AlertFileWriter()
+  private var waiting: CheckedContinuation<Void, Never>?
+  private var speaking: ObjectIdentifier?
+  private var timeout: Task<Void, Never>?
+
+  override init() {
+    super.init()
+    synthesizer.delegate = self
+  }
+
+  /// Returns when the sentence has been spoken, was stopped, or took far too long.
+  func say(_ text: String) async {
+    let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !words.isEmpty else { return }
+    stop()
+    _ = try? VoiceSession.open()
+
+    let utterance = AVSpeechUtterance(string: words)
+    utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+    let id = ObjectIdentifier(utterance)
+    // Normal speech is about 15 characters a second; this is a generous ceiling.
+    let limit = 4 + Double(words.count) * 0.1
+
+    await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+      waiting = cont
+      speaking = id
+      synthesizer.speak(utterance)
+      timeout = Task { [weak self] in
+        try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+        guard !Task.isCancelled else { return }
+        self?.done(id)
+      }
+    }
+  }
+
+  /// Stops speaking at once and releases whoever is waiting in `say`.
+  func stop() {
+    if synthesizer.isSpeaking {
+      synthesizer.stopSpeaking(at: .immediate)
+    }
+    resolve()
+  }
+
+  /// The spoken alert file for `alert` in Library/Sounds, if it has been written.
+  func alertFile(for alert: PlannedAlert) -> String? {
+    guard let directory = Self.soundsDirectory() else { return nil }
+    let name = Self.fileName(for: alert)
+    let path = directory.appendingPathComponent(name).path
+    return FileManager.default.fileExists(atPath: path) ? name : nil
+  }
+
+  /// Writes the spoken alert file when missing; returns its name, or nil on failure.
+  func prepareAlertFile(for alert: PlannedAlert) async -> String? {
+    if let existing = alertFile(for: alert) { return existing }
+    guard let directory = Self.soundsDirectory() else { return nil }
+    let name = Self.fileName(for: alert)
+    let url = directory.appendingPathComponent(name)
+    do {
+      _ = try await fileWriter.write(alert.text, to: url)
+      return name
+    } catch {
+      try? FileManager.default.removeItem(at: url)
+      return nil
+    }
+  }
+
+  // MARK: - Delegate
+
+  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    let id = ObjectIdentifier(utterance)
+    Task { @MainActor in self.done(id) }
+  }
+
+  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    let id = ObjectIdentifier(utterance)
+    Task { @MainActor in self.done(id) }
+  }
+
+  // MARK: - Helpers
+
+  /// Ignores callbacks for an utterance that was already replaced or stopped.
+  private func done(_ id: ObjectIdentifier) {
+    guard speaking == id else { return }
+    resolve()
+  }
+
+  private func resolve() {
+    timeout?.cancel()
+    timeout = nil
+    speaking = nil
+    let cont = waiting
+    waiting = nil
+    cont?.resume()
+  }
+
+  /// Library/Sounds inside the app container: one of the places
+  /// UNNotificationSound(named:) looks.
+  private static func soundsDirectory() -> URL? {
+    guard let library = try? FileManager.default.url(
+      for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    else { return nil }
+    let sounds = library.appendingPathComponent("Sounds", isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: sounds, withIntermediateDirectories: true)
+    } catch {
+      return nil
+    }
+    return sounds
+  }
+
+  /// Named by the spoken text (stable FNV-1a hash), so the repeats of one alert
+  /// share a file and a renamed item gets a new one.
+  private static func fileName(for alert: PlannedAlert) -> String {
+    var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+    for byte in alert.text.utf8 {
+      hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+    }
+    return "alert-\(String(hash, radix: 16)).caf"
+  }
+}
+
+/// Writes AVSpeechSynthesizer output to a 16-bit linear PCM .caf file, a format
+/// UNNotificationSound accepts (must be under 30 seconds).
+private final class AlertFileWriter: @unchecked Sendable {
+  private let synthesizer = AVSpeechSynthesizer()
+
+  private struct WriteError: LocalizedError {
+    var errorDescription: String? { "Synthesiser produced no audio" }
+  }
+
+  /// State shared with the synthesiser's callback (kept in a class so the
+  /// callback mutates no captured local variables).
+  private final class FileState {
+    let url: URL
+    let continuation: CheckedContinuation<Double, Error>
+    var file: AVAudioFile?
+    var finished = false
+    var frames: AVAudioFramePosition = 0
+    var sampleRate: Double = 0
+
+    init(url: URL, continuation: CheckedContinuation<Double, Error>) {
+      self.url = url
+      self.continuation = continuation
+    }
+
+    func receive(_ buffer: AVAudioBuffer) {
+      guard !finished, let pcm = buffer as? AVAudioPCMBuffer else { return }
+      // A zero-length buffer marks the end of the utterance.
+      if pcm.frameLength == 0 {
+        finished = true
+        file = nil  // closes the file
+        if frames > 0, sampleRate > 0 {
+          continuation.resume(returning: Double(frames) / sampleRate)
+        } else {
+          continuation.resume(throwing: WriteError())
+        }
+        return
+      }
+      do {
+        if file == nil {
+          sampleRate = pcm.format.sampleRate
+          // 16-bit integer linear PCM in a .caf container.
+          let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: pcm.format.sampleRate,
+            AVNumberOfChannelsKey: pcm.format.channelCount,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+          ]
+          file = try AVAudioFile(
+            forWriting: url,
+            settings: settings,
+            commonFormat: pcm.format.commonFormat,
+            interleaved: pcm.format.isInterleaved
+          )
+        }
+        try file?.write(from: pcm)
+        frames += AVAudioFramePosition(pcm.frameLength)
+      } catch {
+        finished = true
+        file = nil
+        continuation.resume(throwing: error)
+      }
+    }
+  }
+
+  /// Returns the length of the written file in seconds.
+  func write(_ text: String, to url: URL) async throws -> Double {
+    try? FileManager.default.removeItem(at: url)
+    let utterance = AVSpeechUtterance(string: text)
+    utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+
+    return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Double, Error>) in
+      let state = FileState(url: url, continuation: cont)
+      synthesizer.write(utterance) { buffer in
+        state.receive(buffer)
+      }
+    }
+  }
+}

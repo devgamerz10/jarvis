@@ -1,0 +1,259 @@
+import AVFoundation
+import Combine
+import Foundation
+import Speech
+
+enum ListenerError: LocalizedError {
+  case notAllowed
+  case noRecognizer
+  case lostMicrophone
+
+  var errorDescription: String? {
+    switch self {
+    case .notAllowed: return "Microphone or speech recognition is not allowed."
+    case .noRecognizer: return "On-device English speech recognition is not available."
+    case .lostMicrophone: return "The microphone stopped."
+    }
+  }
+}
+
+/// The shared audio session for listening and speaking.
+enum VoiceSession {
+  static func open() throws -> (name: String, isBluetooth: Bool) {
+    let session = AVAudioSession.sharedInstance()
+    // .defaultToSpeaker: without glasses, replies come from the loudspeaker, not the earpiece.
+    try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+    try session.setActive(true)
+    // Prefer the glasses (Bluetooth HFP) over the phone's own microphone.
+    if let hfp = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
+      try? session.setPreferredInput(hfp)
+    }
+    let input = session.currentRoute.inputs.first
+    return (input?.portName ?? "no input", input?.portType == .bluetoothHFP)
+  }
+
+  static func close() {
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  static func permissionsGranted() async -> Bool {
+    guard await AVAudioApplication.requestRecordPermission() else { return false }
+    let status = await withCheckedContinuation { (cont: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+      SFSpeechRecognizer.requestAuthorization { cont.resume(returning: $0) }
+    }
+    return status == .authorized
+  }
+}
+
+@MainActor
+final class Listener: ObservableObject {
+  @Published private(set) var partial: String = ""
+  @Published private(set) var inputName: String = ""
+  @Published private(set) var isBluetooth: Bool = false
+
+  /// Silence or noise only: give up after this long instead of holding the mic for maxSeconds.
+  private let noSpeechSeconds: Double = 8
+  private var stopRequested = false
+  private var current: ListenRun?
+
+  func listen(maxSeconds: Double = 30, silenceSeconds: Double = 1.5) async throws -> String {
+    stopRequested = false
+    partial = ""
+    guard await VoiceSession.permissionsGranted() else { throw ListenerError.notAllowed }
+    guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
+      recognizer.supportsOnDeviceRecognition
+    else { throw ListenerError.noRecognizer }
+
+    let start = Date()
+    let deadline = start.addingTimeInterval(maxSeconds)
+    let hardLimit = start.addingTimeInterval(maxSeconds + 2)
+    var kept = ""  // words heard before the microphone was reopened
+    var reopened = false
+
+    while true {
+      let run = ListenRun()
+      current = run
+      do {
+        let route = try run.start(with: recognizer)
+        inputName = route.name
+        isBluetooth = route.isBluetooth
+      } catch {
+        run.cancel()
+        current = nil
+        if reopened || stopRequested || Task.isCancelled { throw ListenerError.lostMicrophone }
+        reopened = true
+        continue
+      }
+
+      var lastText = ""
+      var lastChange = Date()
+      var interrupted = false
+      while true {
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        let snap = run.snapshot
+        let now = Date()
+        if snap.text != lastText {
+          lastText = snap.text
+          lastChange = now
+          partial = Self.join(kept, lastText)
+        }
+        if stopRequested || Task.isCancelled { break }
+        if snap.interrupted {
+          interrupted = true
+          break
+        }
+        if snap.isFinal || snap.failed || now >= deadline { break }
+        let heardSomething = !Self.join(kept, lastText).isEmpty
+        if heardSomething && now.timeIntervalSince(lastChange) >= silenceSeconds { break }
+        if !heardSomething && now.timeIntervalSince(start) >= noSpeechSeconds { break }
+      }
+
+      if interrupted {
+        // Review Focus 5: the route changed (glasses dropped); reopen once on what is left.
+        kept = Self.join(kept, lastText)
+        run.cancel()
+        current = nil
+        if Date() >= deadline || stopRequested || Task.isCancelled {
+          partial = kept
+          return kept
+        }
+        if reopened { throw ListenerError.lostMicrophone }
+        reopened = true
+        continue
+      }
+
+      // Let the recogniser deliver its final text, never past maxSeconds + 2.
+      run.finishAudio()
+      let finalWait = min(hardLimit, Date().addingTimeInterval(1.5))
+      while Date() < finalWait && !stopRequested && !Task.isCancelled {
+        let snap = run.snapshot
+        if snap.isFinal || snap.failed { break }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+      }
+      let text = Self.join(kept, run.snapshot.text)
+      run.cancel()
+      current = nil
+      partial = text
+      return text
+    }
+  }
+
+  func stop() {
+    stopRequested = true
+    current?.cancel()
+  }
+
+  private static func join(_ first: String, _ second: String) -> String {
+    let a = first.trimmingCharacters(in: .whitespacesAndNewlines)
+    let b = second.trimmingCharacters(in: .whitespacesAndNewlines)
+    if a.isEmpty { return b }
+    if b.isEmpty { return a }
+    return a + " " + b
+  }
+}
+
+/// One microphone opening: engine tap, recognition task and route watching.
+/// Not actor-isolated, so the audio and recogniser callbacks run on their own threads.
+private final class ListenRun: @unchecked Sendable {
+  struct Snapshot {
+    var text: String
+    var isFinal: Bool
+    var failed: Bool
+    var interrupted: Bool
+  }
+
+  private let engine = AVAudioEngine()
+  private let request = SFSpeechAudioBufferRecognitionRequest()
+  private var task: SFSpeechRecognitionTask?
+  private var observers: [NSObjectProtocol] = []
+  private var tapInstalled = false
+  private var audioEnded = false
+  private let lock = NSLock()
+  private var state = Snapshot(text: "", isFinal: false, failed: false, interrupted: false)
+
+  var snapshot: Snapshot {
+    lock.lock()
+    var copy = state
+    lock.unlock()
+    if tapInstalled && !audioEnded && !engine.isRunning {
+      copy.interrupted = true
+    }
+    return copy
+  }
+
+  func start(with recognizer: SFSpeechRecognizer) throws -> (name: String, isBluetooth: Bool) {
+    let route = try VoiceSession.open()
+    request.shouldReportPartialResults = true
+    request.requiresOnDeviceRecognition = true
+
+    let input = engine.inputNode
+    let format = input.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+      throw ListenerError.lostMicrophone
+    }
+    let request = self.request
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+      request.append(buffer)
+    }
+    tapInstalled = true
+    engine.prepare()
+    try engine.start()
+
+    task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+      self?.receive(result, error)
+    }
+
+    let center = NotificationCenter.default
+    observers.append(center.addObserver(
+      forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil
+    ) { [weak self] note in
+      guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+        AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable
+      else { return }
+      self?.markInterrupted()
+    })
+    observers.append(center.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+    ) { [weak self] _ in
+      self?.markInterrupted()
+    })
+    return route
+  }
+
+  /// Stops the microphone and tells the recogniser no more audio is coming.
+  func finishAudio() {
+    guard !audioEnded else { return }
+    audioEnded = true
+    if tapInstalled {
+      engine.inputNode.removeTap(onBus: 0)
+    }
+    engine.stop()
+    request.endAudio()
+  }
+
+  func cancel() {
+    finishAudio()
+    task?.cancel()
+    task = nil
+    for observer in observers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+    observers = []
+  }
+
+  private func receive(_ result: SFSpeechRecognitionResult?, _ error: Error?) {
+    lock.lock()
+    defer { lock.unlock() }
+    if let result = result {
+      state.text = result.bestTranscription.formattedString
+      if result.isFinal { state.isFinal = true }
+    }
+    if error != nil { state.failed = true }
+  }
+
+  private func markInterrupted() {
+    lock.lock()
+    state.interrupted = true
+    lock.unlock()
+  }
+}
