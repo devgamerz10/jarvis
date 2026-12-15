@@ -33,5 +33,7 @@ targets:
         product: MWDATCore
       - package: MetaWearablesDAT
         product: MWDATMockDevice
+      - package: MetaWearablesDAT
+        product: MWDATInputs
       - package: JarvisCore
         product: JarvisCore

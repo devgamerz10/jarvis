@@ -106,6 +106,7 @@ struct ProbeScreen: View {
   var configureError: String?
   @ObservedObject var metaStart: MetaStart
   @StateObject private var state = ProbeState()
+  @StateObject private var inputsProbe = InputsProbe()
 
   var body: some View {
     NavigationStack {
@@ -122,6 +123,13 @@ struct ProbeScreen: View {
         Section("Hey Meta") {
           Button("Register with Meta AI") { metaStart.register() }
           result("State: \(metaStart.state)\nLast \"Hey Meta, start Jarvis\": \(metaStart.lastInvocation)\nLast error: \(metaStart.lastError)")
+        }
+
+        Section("Glasses touch") {
+          Button(inputsProbe.running ? "Stop" : "Start listening for touches") {
+            if inputsProbe.running { inputsProbe.stop() } else { inputsProbe.start() }
+          }
+          result(inputsProbe.log)
         }
 
         Section("Model") {
@@ -155,6 +163,7 @@ struct ProbeScreen: View {
         Section {
           Button("Copy results") {
             UIPasteboard.general.string = state.allResults
+              + "\n\n[Glasses touch]\n\(inputsProbe.log)"
               + "\n\n[Hey Meta]\nState: \(metaStart.state)\nLast invocation: \(metaStart.lastInvocation)\nLast error: \(metaStart.lastError)"
           }
         }
