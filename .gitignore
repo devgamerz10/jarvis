@@ -12,3 +12,4 @@ models/
 windows/stt_libs/
 jarvis_stt.log
 recordings/
+.superpowers/
