@@ -17,7 +17,8 @@ struct JarvisApp: App {
 
   var body: some Scene {
     WindowGroup {
-      Text(configureError ?? "Jarvis")
+      // Part A probe build: the probe screen is the whole app for now.
+      ProbeScreen(configureError: configureError)
         .onOpenURL { _ in }
     }
   }
