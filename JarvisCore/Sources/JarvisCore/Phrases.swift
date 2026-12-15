@@ -25,7 +25,13 @@ public enum Phrases: Sendable {
         return "\(title) in \(item.leadMinutes) \(unit)"
     }
 
-    public static func confirmation(for outcome: Outcome, now: Date, calendar: Calendar) -> String {
+    /// `askedDay` is the day the question named, so an empty answer can say "Nothing on Friday."
+    public static func confirmation(
+        for outcome: Outcome,
+        now: Date,
+        calendar: Calendar,
+        askedDay: Date? = nil
+    ) -> String {
         switch outcome {
         case .save(let item):
             return saved(item, now: now, calendar: calendar)
@@ -53,10 +59,71 @@ public enum Phrases: Sendable {
             }
             return "I found \(items.count): \(list). Which one?"
         case .answer(let items):
-            if items.isEmpty { return notFound }
-            return items.map { describe($0, now: now, calendar: calendar) }.joined(separator: ". ") + "."
+            return answer(items, day: askedDay, now: now, calendar: calendar)
         }
     }
+
+    // MARK: - Answers
+
+    /// Used when the model is unavailable, and as the facts given to the model.
+    /// `day` is the day the question named: an empty list then reads "Nothing on Friday."
+    public static func answer(_ items: [Item], day: Date? = nil, now: Date, calendar: Calendar) -> String {
+        if items.isEmpty {
+            guard let day = day else { return "Nothing found." }
+            let phrase = dayPhrase(day, now: now, calendar: calendar)
+            let isRelative = (phrase == "today" || phrase == "tomorrow")
+            return isRelative ? "Nothing \(phrase)." : "Nothing on \(phrase)."
+        }
+        let readLimit = 5
+        let read = items.prefix(readLimit).map { describe($0, now: now, calendar: calendar) }
+        var sentence = read.joined(separator: ", ")
+        if items.count > readLimit {
+            sentence += ", and \(items.count - readLimit) more."
+        } else {
+            sentence += "."
+        }
+        return sentence
+    }
+
+    /// Today's undone meetings and reminders still to come, then what is overdue.
+    public static func morningBrief(_ items: [Item], now: Date, calendar: Calendar) -> String {
+        var today: [Item] = []
+        var overdue = 0
+        for item in items {
+            guard item.kind != .note, item.doneAt == nil, let due = item.due else { continue }
+            if due < now {
+                overdue += 1
+            } else if calendar.isDate(due, inSameDayAs: now) {
+                today.append(item)
+            }
+        }
+        today.sort { ($0.due ?? now) < ($1.due ?? now) }
+        let meetings = today.filter { $0.kind == .meeting }
+        let reminders = today.filter { $0.kind == .reminder }
+
+        var parts: [String] = []
+        let count = meetings.count
+        let countWord = countWords.indices.contains(count) ? countWords[count] : "\(count)"
+        if count == 0 {
+            parts.append("No meetings today.")
+        } else {
+            parts.append("\(countWord) meeting\(count == 1 ? "" : "s") today.")
+        }
+        if let first = meetings.first, let due = first.due {
+            parts.append("The first is \(first.title) at \(clockPhrase(due, calendar: calendar)).")
+        }
+        if !reminders.isEmpty {
+            parts.append("\(reminders.count) reminder\(reminders.count == 1 ? "" : "s") today.")
+        }
+        if overdue > 0 {
+            parts.append("\(overdue) overdue.")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private static let countWords = [
+        "No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"
+    ]
 
     // MARK: - Time wording
 

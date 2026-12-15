@@ -32,7 +32,7 @@ public enum Outcome: Equatable, Sendable {
     case remove(Item)
     case askBack(question: String)        // listen once more
     case choose([Item])                   // more than one item matched
-    case answer(items: [Item])            // a question; Task 8 fills this
+    case answer(items: [Item])            // a question
     case refuse(sentence: String)         // nothing changed
 }
 
@@ -68,7 +68,8 @@ public enum Planner: Sendable {
             return .save(item)
 
         case .question:
-            return .answer(items: [])
+            return .answer(items: Query.items(for: transcript, detected: heard.detected, in: items,
+                                              now: now, calendar: calendar))
 
         case .reminder, .meeting:
             return planNew(heard, title: title, transcript: transcript,

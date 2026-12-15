@@ -104,6 +104,7 @@ final class ProbeState: ObservableObject {
 struct ProbeScreen: View {
   /// Set when Wearables.configure() failed at launch.
   var configureError: String?
+  @ObservedObject var metaStart: MetaStart
   @StateObject private var state = ProbeState()
 
   var body: some View {
@@ -116,6 +117,11 @@ struct ProbeScreen: View {
           if let configureError = configureError {
             Text(configureError).foregroundStyle(.red)
           }
+        }
+
+        Section("Hey Meta") {
+          Button("Register with Meta AI") { metaStart.register() }
+          result("State: \(metaStart.state)\nLast \"Hey Meta, start Jarvis\": \(metaStart.lastInvocation)\nLast error: \(metaStart.lastError)")
         }
 
         Section("Model") {
@@ -149,6 +155,7 @@ struct ProbeScreen: View {
         Section {
           Button("Copy results") {
             UIPasteboard.general.string = state.allResults
+              + "\n\n[Hey Meta]\nState: \(metaStart.state)\nLast invocation: \(metaStart.lastInvocation)\nLast error: \(metaStart.lastError)"
           }
         }
       }

@@ -8,7 +8,7 @@ options:
 packages:
   MetaWearablesDAT:
     url: https://github.com/meta/meta-wearables-dat-ios
-    exactVersion: 1.1.0
+    exactVersion: 1.1.1
   JarvisCore:
     path: JarvisCore
 targets:

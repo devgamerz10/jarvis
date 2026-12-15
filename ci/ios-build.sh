@@ -10,11 +10,13 @@ xcodebuild -version
 brew install xcodegen
 xcodegen generate
 
+# The Meta values come from repository secrets. Without them the app builds for
+# Meta's Developer Mode (ID 0), so a branch build with no secrets still works.
 # Signing is off on purpose: Sideloadly signs the app when it is installed.
 # The full log goes to a file; the console gets the lines worth reading.
 # PIPESTATUS keeps xcodebuild's own exit code, so a failed build fails the job.
 set +e
-xcodebuild build   -project Jarvis.xcodeproj   -scheme Jarvis   -configuration Release   -destination 'generic/platform=iOS'   -derivedDataPath build   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""   OTHER_SWIFT_FLAGS='-Xfrontend -warn-long-expression-type-checking=500 -Xfrontend -warn-long-function-bodies=1000'   2>&1 | tee xcodebuild.log   | grep --line-buffered -E "^(Resolve|Fetching|Computing|Checking out|SwiftCompile|SwiftDriver|CompileSwift|Ld|GenerateDSYM|CopySwiftLibs|ProcessXCFramework|ExtractAppIntents|Strip|Copy) |error:|warning:|BUILD "   | cut -c1-200
+xcodebuild build   -project Jarvis.xcodeproj   -scheme Jarvis   -configuration Release   -destination 'generic/platform=iOS'   -derivedDataPath build   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""   META_APP_ID="${META_APP_ID:-0}" META_CLIENT_TOKEN="${META_CLIENT_TOKEN:-0}" META_TEAM_ID="${META_TEAM_ID:-}"   OTHER_SWIFT_FLAGS='-Xfrontend -warn-long-expression-type-checking=500 -Xfrontend -warn-long-function-bodies=1000'   2>&1 | tee xcodebuild.log   | grep --line-buffered -E "^(Resolve|Fetching|Computing|Checking out|SwiftCompile|SwiftDriver|CompileSwift|Ld|GenerateDSYM|CopySwiftLibs|ProcessXCFramework|ExtractAppIntents|Strip|Copy) |error:|warning:|BUILD "   | cut -c1-200
 status=${PIPESTATUS[0]}
 set -e
 

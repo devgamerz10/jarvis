@@ -47,11 +47,11 @@
 		<key>AppLinkURLScheme</key>
 		<string>jarvisglasses://</string>
 		<key>ClientToken</key>
-		<string>0</string>
+		<string>$(META_CLIENT_TOKEN)</string>
 		<key>MetaAppID</key>
-		<string>0</string>
+		<string>$(META_APP_ID)</string>
 		<key>TeamID</key>
-		<string>$(DEVELOPMENT_TEAM)</string>
+		<string>$(META_TEAM_ID)</string>
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Jarvis connects to your Meta glasses over Bluetooth.</string>
