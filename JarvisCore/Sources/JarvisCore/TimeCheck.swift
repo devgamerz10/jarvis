@@ -70,7 +70,7 @@ public enum TimeCheck: Sendable {
 
     /// "in 20 minutes", "in an hour": a time counted from now, not a clock time.
     public static func isRelative(_ text: String) -> Bool {
-        matches(#"\bin\s+(?:\d+|an|a|half an?)\s+(?:minutes?|mins?|hours?|hrs?)\b"#, in: text.lowercased())
+        RelativeTime.minutes(in: text) != nil
     }
 
     // MARK: - Ask-back replies
@@ -146,7 +146,7 @@ public enum TimeCheck: Sendable {
         #"\b(?:at\s+)?(?:noon|midnight)\b"#,
         #"\b(?:in\s+the|this)\s+(?:morning|afternoon|evening)\b"#,
         #"\bat\s+night\b"#,
-        #"\bin\s+(?:\d+|an|a|half\s+an?)\s+(?:minutes?|mins?|hours?|hrs?)\b"#
+        RelativeTime.pattern
     ]
 
     private static let dayPatterns: [String] = [
