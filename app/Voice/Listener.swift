@@ -19,11 +19,20 @@ enum ListenerError: LocalizedError {
 
 /// The shared audio session for listening and speaking.
 enum VoiceSession {
+  /// The last reason the audio session would not open, shown on Status.
+  @MainActor static var lastError = "none"
+
   static func open() throws -> (name: String, isBluetooth: Bool) {
     let session = AVAudioSession.sharedInstance()
     // .defaultToSpeaker: without glasses, replies come from the loudspeaker, not the earpiece.
-    try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
-    try session.setActive(true)
+    do {
+      try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+      try session.setActive(true)
+    } catch {
+      let text = String(reflecting: error)
+      Task { @MainActor in VoiceSession.lastError = text }
+      throw error
+    }
     // Prefer the glasses (Bluetooth HFP) over the phone's own microphone.
     if let hfp = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
       try? session.setPreferredInput(hfp)

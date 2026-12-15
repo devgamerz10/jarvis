@@ -126,7 +126,8 @@ struct StatusScreen: View {
   /// While on, the capture button talks to Jarvis and takes no photos.
   private var buttonDetail: String {
     guard button.isOn else { return "Off, the button takes photos" }
-    if button.lastPress != "never" { return "\(button.state). Last press \(button.lastPress)" }
+    let audio = VoiceSession.lastError == "none" ? "" : ". Audio: \(VoiceSession.lastError)"
+    if button.lastPress != "never" { return "\(button.state). Last press \(button.lastPress)\(audio)" }
     if !button.state.hasPrefix("On"), button.lastError != "none" { return "\(button.state). \(button.lastError)" }
     return button.state
   }

@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import Foundation
 import JarvisCore
+import UIKit
 
 /// The one set of long-lived objects, shared by the screens, the Action Button
 /// intent and the "Hey Meta" start, so every start method reaches the same conversation.
@@ -15,6 +16,7 @@ final class AppRuntime {
   let speaker = Speaker()
   let metaStart = MetaStart()
   let glassesButton = GlassesButton()
+  let keeper = BackgroundKeeper()
   let conversation: Conversation
   let clients = ClientStore()
   let money = MoneyStore()
@@ -24,6 +26,17 @@ final class AppRuntime {
 
   private var syncTask: Task<Void, Never>?
   private var routeWatch: NSObjectProtocol?
+  private var lifeWatch: [NSObjectProtocol] = []
+
+  /// The switch is on and Jarvis is not on screen.
+  var needsKeepAlive: Bool {
+    glassesButton.isOn && UIApplication.shared.applicationState != .active
+  }
+
+  func keepAliveIfNeeded() {
+    guard needsKeepAlive, conversation.phase == .idle, !recaps.isRecording else { return }
+    keeper.start()
+  }
 
   private init() {
     conversation = Conversation(store: store, notifier: notifier, listener: listener, speaker: speaker)
@@ -36,9 +49,24 @@ final class AppRuntime {
 
     // A recap keeps transcribing between conversations: it lends the microphone
     // while Jarvis listens and takes it back afterwards.
-    conversation.onStart = { [recaps] in if recaps.isRecording { recaps.holdMicrophone() } }
-    conversation.onEnd = { [recaps] in if recaps.isRecording { recaps.resumeMicrophone() } }
-    conversation.keepSession = { [recaps] in recaps.isRecording }
+    conversation.onStart = { [recaps, keeper] in
+      keeper.stop()
+      if recaps.isRecording { recaps.holdMicrophone() }
+    }
+    conversation.onEnd = { [weak self, recaps] in
+      if recaps.isRecording { recaps.resumeMicrophone() }
+      self?.keepAliveIfNeeded()
+    }
+    conversation.keepSession = { [weak self, recaps] in recaps.isRecording || (self?.needsKeepAlive ?? false) }
+    // Locked phone: keep a silent stream so a glasses-button press can open the microphone.
+    lifeWatch = [
+      NotificationCenter.default.addObserver(
+        forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+      ) { [weak self] _ in Task { @MainActor in self?.keepAliveIfNeeded() } },
+      NotificationCenter.default.addObserver(
+        forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+      ) { [weak self] _ in Task { @MainActor in self?.keeper.stop() } },
+    ]
     conversation.route = { [weak self] text in await self?.route(text) }
     // Glasses connecting or dropping changes the audio route; keep the screens current.
     routeWatch = NotificationCenter.default.addObserver(
