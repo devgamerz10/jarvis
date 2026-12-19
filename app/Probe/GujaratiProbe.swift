@@ -62,8 +62,17 @@ final class GujaratiProbe: ObservableObject {
   func listen() async {
     busy = true
     defer { busy = false }
-    heard = "Listening for \(SpeechProbe.seconds) seconds. Speak Gujarati now..."
-    heard = await SpeechProbe.run(locale: "gu-IN")
+    // The old recogniser has no Gujarati on this iPhone; the new transcriber lists it.
+    let supported = await SpeechTranscriber.supportedLocales
+    guard let match = supported.first(where: Self.isGujarati) else {
+      heard = "Listening for \(SpeechProbe.seconds) seconds. Speak Gujarati now..."
+      heard = await SpeechProbe.run(locale: "gu-IN")
+      return
+    }
+    heard = "Getting Apple's Gujarati files, then listening for \(SpeechProbe.seconds) seconds..."
+    heard = await NewTranscriberProbe.run(locale: match, seconds: SpeechProbe.seconds) { [weak self] in
+      self?.heard = "Listening for \(SpeechProbe.seconds) seconds. Speak Gujarati now..."
+    }
   }
 
   func speak() {
@@ -87,4 +96,142 @@ final class GujaratiProbe: ObservableObject {
   }
 
   private static func yes(_ value: Bool) -> String { value ? "yes" : "no" }
+}
+
+// MARK: - Apple's new transcriber
+
+/// The text so far: finished parts, plus the part still being worked out.
+private final class HeardText {
+  private let lock = NSLock()
+  private var finished = ""
+  private var pending = ""
+  private var problem: String?
+
+  func take(_ text: String, isFinal: Bool) {
+    lock.lock()
+    if isFinal {
+      finished += text
+      pending = ""
+    } else {
+      pending = text
+    }
+    lock.unlock()
+  }
+
+  func fail(_ message: String) {
+    lock.lock()
+    problem = message
+    lock.unlock()
+  }
+
+  var snapshot: (text: String, problem: String?) {
+    lock.lock()
+    defer { lock.unlock() }
+    return (finished + pending, problem)
+  }
+}
+
+/// Changes the microphone's audio into the format the transcriber asks for.
+private final class Resampler {
+  private let target: AVAudioFormat
+  private var converter: AVAudioConverter?
+
+  init(target: AVAudioFormat) { self.target = target }
+
+  func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    if buffer.format == target { return buffer }
+    if converter == nil { converter = AVAudioConverter(from: buffer.format, to: target) }
+    guard let converter else { return nil }
+    let ratio = target.sampleRate / buffer.format.sampleRate
+    let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
+    guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
+    var given = false
+    var failure: NSError?
+    converter.convert(to: out, error: &failure) { _, status in
+      if given {
+        status.pointee = .noDataNow
+        return nil
+      }
+      given = true
+      status.pointee = .haveData
+      return buffer
+    }
+    return failure == nil && out.frameLength > 0 ? out : nil
+  }
+}
+
+/// Listens with SpeechAnalyzer and SpeechTranscriber, which work on the phone only.
+enum NewTranscriberProbe {
+  @MainActor
+  static func run(locale: Locale, seconds: UInt64, onListening: @escaping () -> Void) async -> String {
+    guard await Mic.requestPermission() else {
+      return "Microphone permission denied (Settings > Jarvis > Microphone)."
+    }
+    var lines = ["New transcriber, \(locale.identifier)"]
+    let transcriber = SpeechTranscriber(
+      locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+    do {
+      if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+        try await request.downloadAndInstall()
+        lines.append("Gujarati files: downloaded")
+      } else {
+        lines.append("Gujarati files: already here")
+      }
+    } catch {
+      return (lines + ["Gujarati files: \(error.localizedDescription)"]).joined(separator: "\n")
+    }
+    guard let target = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+      return (lines + ["The transcriber gave no audio format."]).joined(separator: "\n")
+    }
+
+    let analyzer = SpeechAnalyzer(modules: [transcriber])
+    let (stream, feed) = AsyncStream<AnalyzerInput>.makeStream()
+    let text = HeardText()
+    let reader = Task {
+      do {
+        for try await result in transcriber.results {
+          text.take(String(result.text.characters), isFinal: result.isFinal)
+        }
+      } catch {
+        text.fail(error.localizedDescription)
+      }
+    }
+
+    let recorder = MicRecorder()
+    let resampler = Resampler(target: target)
+    do {
+      try await analyzer.start(inputSequence: stream)
+      let route = try Mic.openSession()
+      lines.append("Input: \(route.name)")
+      _ = try recorder.start { buffer in
+        if let converted = resampler.convert(buffer) { feed.yield(AnalyzerInput(buffer: converted)) }
+      }
+    } catch {
+      recorder.stop()
+      feed.finish()
+      reader.cancel()
+      Mic.close()
+      return (lines + ["Could not start: \(error.localizedDescription)"]).joined(separator: "\n")
+    }
+
+    onListening()
+    try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+    recorder.stop()
+    feed.finish()
+    do {
+      try await analyzer.finalizeAndFinishThroughEndOfInput()
+    } catch {
+      lines.append("Finishing: \(error.localizedDescription)")
+    }
+    // The last words arrive a moment after the audio ends.
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    reader.cancel()
+    Mic.close()
+
+    let result = text.snapshot
+    lines.append("Frames: \(recorder.framesReceived), peak \(String(format: "%.3f", recorder.peak))")
+    lines.append("Text: \(result.text.isEmpty ? "(nothing)" : result.text)")
+    if let problem = result.problem { lines.append("Transcriber said: \(problem)") }
+    return lines.joined(separator: "\n")
+  }
 }
