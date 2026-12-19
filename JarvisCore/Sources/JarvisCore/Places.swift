@@ -42,8 +42,8 @@ public enum PlaceCommand: Equatable, Sendable {
     /// "Save this place as factory."
     case savePlace(name: String)
 
-    private static let arriveWords = "reach|get to|arrive at|arrive in|arrive|come to|go to|am at|am in|at|in"
-    private static let leaveWords = "leave|am leaving|get out of|go from"
+    private static let arriveWords = "reach|get back to|come back to|get to|arrive at|arrive in|arrive|come to|go to|am at|am in|get|come|at|in"
+    private static let leaveWords = "leave|am leaving|leaving|get out of|go from"
 
     private static let patterns: [(String, [String])] = [
         ("^(?:please )?(?:remind me|tell me|ask me)(?: to)? (.+?) (?:when|once|as soon as) i(?:'m| am)? (\(leaveWords)|\(arriveWords)) (.+)$",
@@ -110,7 +110,10 @@ public enum PlaceRules {
         if let exact = places.first(where: { clean($0.name) == want }) { return exact }
         let close = places.filter {
             let name = clean($0.name)
-            return !name.isEmpty && (name.contains(want) || want.contains(name))
+            // Whole words, so "shop" does not find "workshop".
+            let nameWords = Set(name.split(separator: " "))
+            let wantWords = Set(want.split(separator: " "))
+            return !nameWords.isEmpty && (nameWords.isSubset(of: wantWords) || wantWords.isSubset(of: nameWords))
         }
         return close.count == 1 ? close[0] : nil
     }

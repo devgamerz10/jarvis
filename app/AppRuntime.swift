@@ -44,6 +44,7 @@ final class AppRuntime {
   private init() {
     conversation = Conversation(store: store, notifier: notifier, listener: listener, speaker: speaker)
     island = Island(conversation: conversation, listener: listener)
+    island.isRecordingMeeting = { [weak self] in self?.recaps.isRecording ?? false }
     notifier.store = store
     notifier.soundName = { [speaker] alert in speaker.alertFile(for: alert) }
     store.onChange = { [weak self] _ in self?.resync() }

@@ -88,9 +88,10 @@ struct ClientContactRow: View {
       Text(line.value)
         .textRole(.rowTitle)
         .foregroundStyle(Theme.text)
-        .lineLimit(line.id == "address" ? 3 : 1)
-        .minimumScaleFactor(line.id == "address" ? 1 : 0.7)
-        .truncationMode(.middle)
+        // A long email or link shrinks a little, then wraps: it is never cut in the middle.
+        .lineLimit(line.id == "address" ? 3 : 2)
+        .minimumScaleFactor(line.id == "address" ? 1 : 0.8)
+        .truncationMode(.tail)
       Spacer(minLength: Theme.Space.x8)
       if line.url != nil {
         Text(line.action)

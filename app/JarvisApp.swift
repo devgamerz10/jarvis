@@ -33,7 +33,8 @@ struct JarvisApp: App {
         // "Scan card" on the island opens the camera; anything else is Meta's callback.
         if url.host == "scan-card" {
           runtime.conversation.cancel()
-          runtime.capture.mode = .card
+          // A camera already open for something else is left alone.
+          if runtime.capture.mode == nil { runtime.capture.mode = .card }
         } else {
           runtime.metaStart.handle(url: url)
         }

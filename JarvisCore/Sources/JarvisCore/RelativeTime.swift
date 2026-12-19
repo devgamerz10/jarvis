@@ -51,14 +51,14 @@ public enum RelativeTime {
         "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
         "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
         "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
-        "ninety": 90,
+        "seventy": 70, "eighty": 80, "ninety": 90,
     ]
 
     /// "twenty five", "two", ... as regex alternatives; tens may take a unit word.
     private static var wordAlternatives: String {
         let tens = "twenty|thirty|forty|fifty"
         let units = "one|two|three|four|five|six|seven|eight|nine"
-        let teens = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|sixty|ninety"
+        let teens = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|sixty|seventy|eighty|ninety"
         return "(?:\(tens))(?:\\s+(?:\(units)))?|\(teens)|\(units)"
     }
 }

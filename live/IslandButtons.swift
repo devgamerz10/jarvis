@@ -42,7 +42,7 @@ struct IslandButtons: View {
   /// The microphone is off for a moment.
   var muted = false
 
-  static let height: CGFloat = 42
+  static let height: CGFloat = 40
 
   var body: some View {
     HStack(spacing: 0) {

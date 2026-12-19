@@ -40,6 +40,7 @@ struct RecapDetailScreen: View {
           store.delete(recapID)
           dismiss()
         }
+        Button("Cancel", role: .cancel) {}
       } message: {
         Text("The summary and the transcript are removed from this phone.")
       }

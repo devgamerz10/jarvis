@@ -22,7 +22,7 @@ struct CardPanel: View {
       }
       CaptureDivider()
       CaptureRow(label: "Phone") {
-        CaptureTextField(label: "Phone", text: $form.phone, keyboard: .phonePad, content: .telephoneNumber, capitalization: .never)
+        CaptureTextField(label: "Phone", text: $form.phone, keyboard: .numbersAndPunctuation, content: .telephoneNumber, capitalization: .never)
       }
       CaptureDivider()
       CaptureRow(label: "Email") {

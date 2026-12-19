@@ -31,6 +31,7 @@ final class Island {
   /// Call just before `conversation.start`, in the same turn of the main actor.
   func begin() {
     guard worker == nil else { return }
+    note = nil
     let first = LiveState(stage: .ready, label: "Jarvis")
     do {
       let activity = try Activity.request(
@@ -48,6 +49,10 @@ final class Island {
   /// A message to show after the conversation was stopped by an island button
   /// (starting a meeting recap). Replaced once with the outcome, then cleared.
   var note: LiveState?
+
+  /// True while a meeting recap is recording. iOS expects the Live Activity to stay
+  /// up for as long as the microphone is in use, so the island stays until it stops.
+  var isRecordingMeeting: () -> Bool = { false }
 
   private func follow(_ activity: Activity<JarvisActivity>, from first: LiveState) async {
     var sent = first
@@ -67,29 +72,41 @@ final class Island {
       if let pending = note {
         await send(pending, to: activity, opening: false)
         // Wait up to ten seconds for the outcome, then show it for the usual time.
-        for _ in 0..<40 where note == pending {
+        for _ in 0..<40 where note == pending && conversation.phase == .idle {
           try? await Task.sleep(nanoseconds: Self.step)
         }
         if let outcome = note, outcome != pending {
           await send(outcome, to: activity, opening: true)
-          for _ in 0..<Self.holdSteps {
+          sent = outcome
+          for _ in 0..<Self.holdSteps where conversation.phase == .idle {
             try? await Task.sleep(nanoseconds: Self.step)
           }
         }
         note = nil
-        break
+      } else if conversation.mood != .calm {
+        // (Cancelled leaves the mood calm: nothing to show.)
+        let last = result()
+        if last != sent {
+          await send(last, to: activity, opening: last.stage != sent.stage)
+          sent = last
+        }
+        for _ in 0..<Self.holdSteps where conversation.phase == .idle {
+          try? await Task.sleep(nanoseconds: Self.step)
+        }
       }
-      // Cancelled: nothing to show.
-      guard conversation.mood != .calm else { break }
-      let last = result()
-      if last != sent {
-        await send(last, to: activity, opening: last.stage != sent.stage)
-        sent = last
-      }
-      for _ in 0..<Self.holdSteps where conversation.phase == .idle {
-        try? await Task.sleep(nanoseconds: Self.step)
+      if isRecordingMeeting() && conversation.phase == .idle {
+        let meeting = LiveState(stage: .done, label: "Meeting recording", text: "Open Jarvis to stop it.")
+        if meeting != sent {
+          await send(meeting, to: activity, opening: false)
+          sent = meeting
+        }
+        while isRecordingMeeting() && conversation.phase == .idle {
+          try? await Task.sleep(nanoseconds: Self.step)
+        }
       }
     } while conversation.phase != .idle
+    // Free the slot first, so a conversation started this instant gets its own island.
+    worker = nil
     await activity.end(nil, dismissalPolicy: .immediate)
   }
 

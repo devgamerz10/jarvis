@@ -10,6 +10,7 @@ struct PlacesScreen: View {
 
   @State private var addingPlace = false
   @State private var addingReminder = false
+  @State private var pendingDelete: Place?
 
   var body: some View {
     List {
@@ -67,9 +68,10 @@ struct PlacesScreen: View {
           detail: store.waiting(at: place.id) == 0 ? "Nothing waiting" : "\(store.waiting(at: place.id)) waiting here")
           .bareRow(below: Theme.Space.x12)
           .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(role: .destructive) { store.deletePlace(place.id) } label: {
+            Button { pendingDelete = place } label: {
               Label("Delete", systemImage: "trash")
             }
+            .tint(.red)
           }
           .accessibilityHint("Swipe left to delete the place and what waits there.")
       }
@@ -83,6 +85,16 @@ struct PlacesScreen: View {
     .bareList()
     .background(Backdrop(layout: .notes))
     .sheet(isPresented: $addingPlace) { PlaceAdder(store: store) }
+    .alert(
+      "Delete this place?",
+      isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+      presenting: pendingDelete
+    ) { place in
+      Button("Delete", role: .destructive) { store.deletePlace(place.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("The reminders waiting there are deleted too.")
+    }
     .sheet(isPresented: $addingReminder) { PlaceReminderAdder(store: store) }
   }
 

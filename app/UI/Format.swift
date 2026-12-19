@@ -14,6 +14,8 @@ enum Format {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = pattern
+    // Follows the phone when it changes time zone, without a restart.
+    formatter.timeZone = .autoupdatingCurrent
     return formatter
   }
 

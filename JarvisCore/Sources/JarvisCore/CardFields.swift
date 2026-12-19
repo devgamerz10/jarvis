@@ -103,7 +103,8 @@ public struct CardFields: Codable, Equatable, Sendable {
 
         if let role = result.title {
             let slogan = role.hasSuffix("...") || role.hasSuffix("\u{2026}") || role.hasSuffix("..")
-            let long = role.split(separator: " ").count > 3 && !Self.hasTitleWord(role)
+            // A long line is only judged on a fresh scan; a saved title is left alone.
+            let long = !lines.isEmpty && role.split(separator: " ").count > 4 && !Self.hasTitleWord(role)
             if slogan || long { result.title = nil }
         }
 
@@ -131,12 +132,20 @@ public struct CardFields: Codable, Equatable, Sendable {
         let letters = text.filter { $0.isLetter }
         guard letters.count >= 3, letters == letters.uppercased() else { return text }
         return text.split(separator: " ").map { word -> String in
-            // Short all-capital words are usually abbreviations (LLP, PVT, IT).
-            let bare = word.filter { $0.isLetter }
-            if bare.count <= 3 && word.count == bare.count && ["LLP", "PVT", "LTD", "IT", "LLC", "INC", "CO"].contains(String(bare)) {
+            // Initials and joined letters ("K.R.", "L&T") and abbreviations stay as printed.
+            if word.contains(".") || word.contains("&") { return String(word) }
+            let bare = String(word.filter { $0.isLetter })
+            let noVowel = !bare.contains { "AEIOU".contains($0) }
+            if bare.count <= 5, ["IT", "ITC", "IIT", "IIM", "SBI", "ICICI", "UAE", "USA", "UK", "LLP", "LLC"].contains(bare) {
                 return String(word)
             }
-            return word.prefix(1).uppercased() + word.dropFirst().lowercased()
+            if bare.count >= 2, bare.count <= 4, noVowel, !["MR", "MRS", "DR", "MS", "PVT", "LTD"].contains(bare) {
+                return String(word)
+            }
+            // A capital after an apostrophe too: "D'SOUZA" is "D'Souza".
+            return word.split(separator: "'", omittingEmptySubsequences: false).map { part in
+                part.prefix(1).uppercased() + part.dropFirst().lowercased()
+            }.joined(separator: "'")
         }.joined(separator: " ")
     }
 
@@ -203,14 +212,15 @@ public struct CardFields: Codable, Equatable, Sendable {
             if urls.contains(where: { !$0.isEmpty && lower.contains($0.lowercased()) }) { continue }
             let lineDigits = digits(line)
             if phones.contains(where: { digits($0).count >= 5 && lineDigits.contains(digits($0)) }) { continue }
-            // A longer run of digits is a phone number the detector missed.
-            if lineDigits.count >= 10 { continue }
             let lineWords = words(line)
             let hasWord = lineWords.contains { addressWords.contains($0) }
             let hasPin = lineWords.contains { $0.count == 6 && $0.allSatisfy { $0.isASCII && $0.isNumber } }
                 || zip(lineWords, lineWords.dropFirst()).contains { pair in
                     pair.0.count == 3 && pair.1.count == 3 && (pair.0 + pair.1).allSatisfy { $0.isASCII && $0.isNumber }
                 }
+            // A long run of digits is a phone number the detector missed, unless the line is
+            // plainly an address ("Plot 1234, GIDC, Surat 394221").
+            if lineDigits.count >= 10 && !(hasWord && hasPin) { continue }
             // An address word alone is not enough ("Print House"): it needs a number or a comma too.
             guard hasPin || (hasWord && (!lineDigits.isEmpty || line.contains(","))) else { continue }
             parts.append(line.trimmingCharacters(in: CharacterSet(charactersIn: ", ")))

@@ -68,6 +68,8 @@ final class Conversation: ObservableObject {
   /// Called by every start method; ignored while a conversation is running.
   func start(cue: Cue = .spoken) {
     guard phase == .idle, flow == nil else { return }
+    // A brief still speaking would be heard by the microphone as the command.
+    speaker.stop()
     self.cue = cue
     mood = .calm
     onStart?()
@@ -108,7 +110,8 @@ final class Conversation: ObservableObject {
       // Never talk over a running conversation.
       guard self.speakBack, self.phase == .idle, self.flow == nil else { return }
       await self.speaker.say(sentence)
-      if self.phase == .idle && self.flow == nil {
+      // `say` also returns when a newer sentence replaced it: that one still needs the session.
+      if self.phase == .idle && self.flow == nil && !self.speaker.isBusy {
         releaseSession()
       }
     }
@@ -122,8 +125,8 @@ final class Conversation: ObservableObject {
       guard let self = self else { return }
       // A recap that is recording keeps the microphone; otherwise speak with it shut.
       await self.speaker.say(text, playbackOnly: !self.keepSession())
-      // A conversation that started meanwhile owns the session now.
-      if self.phase == .idle && self.flow == nil {
+      // A conversation that started meanwhile, or a newer brief, owns the session now.
+      if self.phase == .idle && self.flow == nil && !self.speaker.isBusy {
         releaseSession()
       }
     }

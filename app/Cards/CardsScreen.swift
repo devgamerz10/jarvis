@@ -62,7 +62,7 @@ struct CardsScreen: View {
         }
         .buttonStyle(PressStyle())
         .bareRow(below: Theme.Space.x12)
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
           Button(role: .destructive) { store.delete(card.id) } label: {
             Label("Delete", systemImage: "trash")
           }
@@ -178,6 +178,8 @@ private struct CardDetail: View {
   @State private var zoomed: ZoomedPhoto?
   @State private var contactLine: String?
   @State private var savingContact = false
+  @State private var contactProblem: String?
+  @State private var confirmingDelete = false
   @Environment(\.dismiss) private var dismiss
 
   private var lines: [ClientContactLine] {
@@ -245,8 +247,15 @@ private struct CardDetail: View {
           Button {
             savingContact = true
             Task {
-              contactLine = await ContactSaver.save(card.fields)
+              let answer = await ContactSaver.save(card.fields)
               savingContact = false
+              // Only success replaces the button; after a problem it stays to try again.
+              if answer.hasPrefix("Saved") {
+                contactLine = answer
+                contactProblem = nil
+              } else {
+                contactProblem = answer
+              }
             }
           } label: {
             CaptureButtonLabel(
@@ -255,6 +264,11 @@ private struct CardDetail: View {
           }
           .buttonStyle(PressStyle())
           .disabled(savingContact)
+          if let contactProblem {
+            Text(contactProblem)
+              .textRole(.label)
+              .foregroundStyle(Theme.warning)
+          }
         }
         if let clientLine {
           Text(clientLine)
@@ -267,8 +281,7 @@ private struct CardDetail: View {
           .buttonStyle(PressStyle())
         }
         Button(role: .destructive) {
-          onDelete()
-          dismiss()
+          confirmingDelete = true
         } label: {
           CaptureButtonLabel(title: "Delete card", symbol: "trash", isMain: false)
         }
@@ -279,6 +292,15 @@ private struct CardDetail: View {
     }
     .background(Theme.ground)
     .presentationDragIndicator(.visible)
+    .alert("Delete this card?", isPresented: $confirmingDelete) {
+      Button("Delete", role: .destructive) {
+        onDelete()
+        dismiss()
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("The details and both photos are removed from this phone.")
+    }
     .sheet(item: $zoomed) { photo in
       Image(uiImage: photo.image)
         .resizable()

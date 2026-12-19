@@ -103,7 +103,9 @@ final class ClientStore: ObservableObject {
     let cardAddress = Self.clean(address)
     let cardName = Self.clean(name) ?? cardCompany ?? "New client"
 
-    if let index = clients.firstIndex(where: { Self.sameName(cardName, $0) }) {
+    // A card with no name and no company is never merged: it would land on another nameless one.
+    let named = Self.clean(name) != nil || cardCompany != nil
+    if named, let index = clients.firstIndex(where: { Self.sameName(cardName, $0) }) {
       var client = clients[index]
       if client.company == nil { client.company = cardCompany }
       if client.phone == nil { client.phone = cardPhone }
@@ -163,8 +165,11 @@ final class ClientStore: ObservableObject {
   /// The same words both ways ("Mr Rao Sharma" and "Rao Sharma"), so a card for
   /// "Rao Sharma" is not merged into "Rao family".
   private static func sameName(_ name: String, _ client: Client) -> Bool {
-    let other = Client(name: name, createdAt: client.createdAt)
-    return ClientMatch.isClose(name, to: client) && ClientMatch.isClose(client.name, to: other)
+    // Exact words for cards: a near match would merge Rajesh into Ramesh and lose his details.
+    func words(_ text: String) -> [String] {
+      text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
+    return words(name) == words(client.name)
   }
 
   /// Trimmed, or nil when nothing is left.

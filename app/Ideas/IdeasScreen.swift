@@ -237,7 +237,7 @@ private struct IdeaCard: View {
   var body: some View {
     HStack(alignment: .top, spacing: Theme.Space.x12) {
       VStack(alignment: .leading, spacing: Theme.Space.x10) {
-        Text("Added " + Format.dayTime(idea.createdAt, now: now).lowercased())
+        Text("Added " + Format.dayTime(idea.createdAt, now: now))
           .textRole(.meta)
           .foregroundStyle(Theme.muted)
         Text(Format.capitalized(idea.text))

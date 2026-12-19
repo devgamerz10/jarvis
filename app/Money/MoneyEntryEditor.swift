@@ -90,6 +90,7 @@ struct MoneyEntryEditor: View {
         }
       }
       .scrollContentBackground(.hidden)
+      .scrollDismissesKeyboard(.interactively)
       .background(Theme.ground)
       .navigationTitle(isNew ? "New entry" : "Entry")
       .navigationBarTitleDisplayMode(.inline)
@@ -192,6 +193,7 @@ struct MoneyBudgetEditor: View {
         }
       }
       .scrollContentBackground(.hidden)
+      .scrollDismissesKeyboard(.interactively)
       .background(Theme.ground)
       .navigationTitle(isNew ? "New budget" : "\(category.name) budget")
       .navigationBarTitleDisplayMode(.inline)

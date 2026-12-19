@@ -259,5 +259,8 @@ struct PressStyle: ButtonStyle {
       .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
       .opacity(configuration.isPressed && reduceMotion ? 0.7 : 1)
       .animation(Theme.Motion.press, value: configuration.isPressed)
+      .onChange(of: configuration.isPressed) { _, pressed in
+        if pressed { Haptic.press() }
+      }
   }
 }

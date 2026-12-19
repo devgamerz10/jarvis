@@ -1,7 +1,10 @@
 import Foundation
 
 public enum Matcher: Sendable {
-    private static let ignored: Set<String> = ["the", "a", "my", "to", "reminder", "meeting"]
+    private static let ignored: Set<String> = [
+        "the", "a", "an", "my", "to", "reminder", "meeting", "with", "for", "at", "on", "in", "of", "and",
+        "it", "this", "that",
+    ]
 
     /// Items whose title shares the most words with `title`. Ties return all tied items,
     /// in the order they appear in `items`. No shared word returns an empty list.

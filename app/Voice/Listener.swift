@@ -23,7 +23,9 @@ enum VoiceSession {
   /// The last reason the audio session would not open, shown on Status.
   @MainActor static var lastError = "none"
 
-  static func open() throws -> (name: String, isBluetooth: Bool) {
+  /// `preferGlasses` is false when the glasses have just dropped: asking for them again
+  /// sends the microphone straight back to the device that went away.
+  static func open(preferGlasses: Bool = true) throws -> (name: String, isBluetooth: Bool) {
     let session = AVAudioSession.sharedInstance()
     // .defaultToSpeaker: without glasses, replies come from the loudspeaker, not the earpiece.
     do {
@@ -37,7 +39,7 @@ enum VoiceSession {
       throw error
     }
     // Prefer the glasses (Bluetooth HFP) over the phone's own microphone.
-    if let hfp = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
+    if preferGlasses, let hfp = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
       try? session.setPreferredInput(hfp)
     }
     let input = session.currentRoute.inputs.first
@@ -116,10 +118,13 @@ final class Listener: ObservableObject {
     var reopens = 0
 
     while true {
+      // Cancelled while waiting: do not open the microphone again after it was closed.
+      if stopRequested || Task.isCancelled { throw ListenerError.lostMicrophone }
       let run = ListenRun()
       current = run
       do {
-        let route = try run.start(with: recognizer)
+        let route = try run.start(with: recognizer, preferGlasses: reopens == 0)
+        openFailures = 0
         run.setMuted(micPaused)
         inputName = route.name
         isBluetooth = route.isBluetooth
@@ -130,13 +135,21 @@ final class Listener: ObservableObject {
         // Started from the Action Button, iOS can refuse the microphone for the first
         // moment, until the Live Activity is up. Wait a little and try again.
         openFailures += 1
-        if openFailures > 4 || stopRequested || Task.isCancelled { throw ListenerError.lostMicrophone }
-        try? await Task.sleep(nanoseconds: 400_000_000)
+        if openFailures > 8 || stopRequested || Task.isCancelled {
+          // Words already heard are worth more than an error.
+          if !kept.isEmpty && !stopRequested && !Task.isCancelled {
+            partial = kept
+            return kept
+          }
+          throw ListenerError.lostMicrophone
+        }
+        try? await Task.sleep(nanoseconds: 500_000_000)
         continue
       }
 
       var lastText = ""
       var lastChange = Date()
+      var lastTick = Date()
       var interrupted = false
       while true {
         try? await Task.sleep(nanoseconds: 100_000_000)
@@ -145,11 +158,14 @@ final class Listener: ObservableObject {
         level = micPaused ? 0 : snap.level
         if micPaused {
           // Time with the microphone off does not count towards any of the limits.
+          // Moved by the real length of the tick, which is always a little over 0.1 s.
+          let passed = now.timeIntervalSince(lastTick)
           lastChange = now
-          start = start.addingTimeInterval(0.1)
-          deadline = deadline.addingTimeInterval(0.1)
-          hardLimit = hardLimit.addingTimeInterval(0.1)
+          start = start.addingTimeInterval(passed)
+          deadline = deadline.addingTimeInterval(passed)
+          hardLimit = hardLimit.addingTimeInterval(passed)
         }
+        lastTick = now
         if snap.text != lastText {
           lastText = snap.text
           lastChange = now
@@ -178,7 +194,13 @@ final class Listener: ObservableObject {
         // A route can change more than once in a moment (glasses or earphones joining
         // and leaving), so the microphone is reopened up to three times.
         reopens += 1
-        if reopens > 3 { throw ListenerError.lostMicrophone }
+        if reopens > 3 {
+          if !kept.isEmpty {
+            partial = kept
+            return kept
+          }
+          throw ListenerError.lostMicrophone
+        }
         reopened = true
         try? await Task.sleep(nanoseconds: 250_000_000)
         continue
@@ -194,7 +216,7 @@ final class Listener: ObservableObject {
       }
       let text = Self.join(kept, run.snapshot.text)
       run.cancel()
-      current = nil
+      if current === run { current = nil }
       partial = text
       return text
     }
@@ -259,8 +281,8 @@ private final class ListenRun: @unchecked Sendable {
     return copy
   }
 
-  func start(with recognizer: SFSpeechRecognizer) throws -> (name: String, isBluetooth: Bool) {
-    let route = try VoiceSession.open()
+  func start(with recognizer: SFSpeechRecognizer, preferGlasses: Bool = true) throws -> (name: String, isBluetooth: Bool) {
+    let route = try VoiceSession.open(preferGlasses: preferGlasses)
     request.shouldReportPartialResults = true
     request.requiresOnDeviceRecognition = true
 

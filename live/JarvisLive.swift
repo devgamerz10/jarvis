@@ -19,6 +19,7 @@ struct JarvisLive: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: JarvisActivity.self) { context in
       LockCard(state: context.state)
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .activityBackgroundTint(Look.ground)
         .activitySystemActionForegroundColor(.white)
     } dynamicIsland: { context in
@@ -32,7 +33,7 @@ struct JarvisLive: Widget {
         }
         DynamicIslandExpandedRegion(.trailing) {
           Signal(state: state, height: 30, barsOnly: true)
-            .frame(minHeight: Hero.size, alignment: .center)
+            .padding(.top, 10)
             .padding(.trailing, 6)
         }
         DynamicIslandExpandedRegion(.center) {
@@ -45,17 +46,21 @@ struct JarvisLive: Widget {
               .font(.system(.headline, design: .rounded))
               .foregroundStyle(state.text.isEmpty ? Look.colour(state.stage) : Color.white)
               .lineLimit(1)
+              // While he listens the newest words matter, so the start is what gets cut.
+              .truncationMode(Look.isLive(state.stage) ? .head : .tail)
               .minimumScaleFactor(0.75)
               .contentTransition(.opacity)
           }
-          .frame(maxWidth: .infinity, minHeight: Hero.size, alignment: .leading)
+          .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.leading, 6)
+          .dynamicTypeSize(...DynamicTypeSize.large)
         }
         DynamicIslandExpandedRegion(.bottom) {
           IslandButtons(
             live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted)
-            .padding(.top, 8)
+            .padding(.top, 6)
             .padding(.horizontal, 4)
+            .dynamicTypeSize(...DynamicTypeSize.large)
         }
       } compactLeading: {
         Face(state: state, size: 24)
@@ -179,6 +184,7 @@ private struct Words: View {
       .font(.system(.subheadline, design: .rounded))
       .foregroundStyle(.white)
       .lineLimit(2)
+      .truncationMode(Look.isLive(state.stage) ? .head : .tail)
       .frame(maxWidth: .infinity, alignment: .leading)
   }
 }

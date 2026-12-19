@@ -38,6 +38,8 @@ struct StartRecapIntent: AudioRecordingIntent, LiveActivityIntent {
 
   func perform() async throws -> some IntentResult {
     let runtime = await MainActor.run { AppRuntime.shared }
+    // A second tap while the first is still starting does nothing.
+    if await MainActor.run(body: { runtime.recaps.isRecording || runtime.recaps.isStarting }) { return .result() }
     await MainActor.run {
       runtime.island.note = LiveState(stage: .thinking, label: "Starting the meeting")
       runtime.conversation.cancel()
@@ -47,6 +49,8 @@ struct StartRecapIntent: AudioRecordingIntent, LiveActivityIntent {
     try? await Task.sleep(nanoseconds: 700_000_000)
     let sentence = await runtime.recaps.start(title: nil)
     await MainActor.run {
+      // Nobody is showing notes any more: leave nothing behind for the next conversation.
+      guard runtime.island.isShowing, runtime.island.note != nil else { return }
       runtime.island.note = runtime.recaps.isRecording
         ? LiveState(stage: .done, label: "Meeting recording", text: "Say \u{201C}stop meeting\u{201D} when it ends.")
         : LiveState(stage: .trouble, label: "Not started", text: sentence)

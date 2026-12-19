@@ -62,8 +62,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
       for utterance in utterances { synthesizer.speak(utterance) }
       timeout = Task { [weak self] in
         try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
-        guard !Task.isCancelled else { return }
-        self?.done(id)
+        guard !Task.isCancelled, let self, self.speaking == id else { return }
+        // Past the ceiling: stop the voice too, so nobody opens the microphone over it.
+        self.stop()
       }
     }
   }
@@ -93,9 +94,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
   /// Stops speaking at once and releases whoever is waiting in `say`.
   func stop() {
-    if synthesizer.isSpeaking {
-      synthesizer.stopSpeaking(at: .immediate)
-    }
+    // Always: just after queuing, isSpeaking can still read false.
+    synthesizer.stopSpeaking(at: .immediate)
     resolve()
   }
 

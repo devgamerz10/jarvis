@@ -223,8 +223,11 @@ private struct TodayHeader: View {
       Text(Format.longDate(now))
         .textRole(.label)
         .foregroundStyle(Theme.soft)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
       Spacer(minLength: Theme.Space.x8)
-      GlassChip(text: isBluetooth ? "Glasses connected" : "Glasses not connected")
+      GlassChip(text: isBluetooth ? "Glasses on" : "Glasses off")
+        .fixedSize()
     }
   }
 }

@@ -90,6 +90,7 @@ struct ClientEditor: View {
         Button("Cancel", role: .cancel) {}
       }
       .scrollContentBackground(.hidden)
+      .scrollDismissesKeyboard(.interactively)
       .background(Theme.ground)
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)

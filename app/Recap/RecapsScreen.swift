@@ -8,6 +8,7 @@ struct RecapsScreen: View {
   @ObservedObject var store: RecapStore
 
   @State private var opened: Recap?
+  @State private var pendingDelete: Recap?
   @State private var titleDraft = ""
   @State private var lastResult: String?
 
@@ -16,6 +17,16 @@ struct RecapsScreen: View {
       content(now: context.date)
     }
     .background(Backdrop(layout: .status))
+    .alert(
+      "Delete this recap?",
+      isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+      presenting: pendingDelete
+    ) { recap in
+      Button("Delete", role: .destructive) { store.delete(recap.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("The summary and the transcript are removed from this phone.")
+    }
     .sheet(item: $opened) { recap in
       RecapDetailScreen(store: store, recapID: recap.id)
     }
@@ -49,10 +60,11 @@ struct RecapsScreen: View {
           }
           .buttonStyle(PressStyle())
           .bareRow(below: Theme.Space.x16)
-          .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) { store.delete(recap.id) } label: {
+          .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button { pendingDelete = recap } label: {
               Label("Delete", systemImage: "trash")
             }
+            .tint(.red)
           }
           .accessibilityHint("Opens the recap. Swipe to delete.")
         }

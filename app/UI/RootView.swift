@@ -44,7 +44,10 @@ struct RootView: View {
           .transition(pageTransition)
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
-          BottomBar(tab: tabChoice, mood: conversation.mood, onTalk: { conversation.start() })
+          BottomBar(tab: tabChoice, mood: conversation.mood, onTalk: {
+            Haptic.strong()
+            conversation.start()
+          })
             .padding(.horizontal, Theme.Space.gutter)
             .padding(.bottom, Theme.Space.x8)
         }
@@ -119,6 +122,7 @@ struct RootView: View {
       get: { tab },
       set: { next in
         forward = next.order >= tab.order
+        if next != tab { Haptic.select() }
         tab = next
       })
   }
