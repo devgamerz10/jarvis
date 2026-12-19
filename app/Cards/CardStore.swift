@@ -36,7 +36,12 @@ final class CardStore: ObservableObject {
       ?? FileManager.default.temporaryDirectory
     folder = base.appendingPathComponent("cards", isDirectory: true)
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    cards = file.load()
+    // Cards saved before the details were tidied: capitals and a stray symbol are put right.
+    cards = file.load().map { card in
+      var card = card
+      card.fields = card.fields.tidied(lines: [])
+      return card
+    }
   }
 
   /// Newest first.

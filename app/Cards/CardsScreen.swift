@@ -130,6 +130,43 @@ private struct CardThumb: View {
 }
 
 /// One card: its photo, every detail read from it, and what can be done with it.
+private struct ZoomedPhoto: Identifiable {
+  let id = UUID()
+  let image: UIImage
+}
+
+/// One side of the card in a card-shaped frame, filled from the middle of the
+/// photo, where the card is. The whole photo opens on a tap.
+private struct CardPhoto: View {
+  let image: UIImage
+  let label: String
+  let onOpen: () -> Void
+
+  var body: some View {
+    Button(action: onOpen) {
+      Color.clear
+        .aspectRatio(1.6, contentMode: .fit)
+        .overlay(
+          Image(uiImage: image)
+            .resizable()
+            .scaledToFill())
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(alignment: .bottomLeading) {
+          Text(label)
+            .textRole(.meta)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, Theme.Space.x8)
+            .padding(.vertical, Theme.Space.x4)
+            .background(Capsule().fill(Color.black.opacity(0.55)))
+            .padding(Theme.Space.x8)
+        }
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(PressStyle())
+    .accessibilityLabel("\(label) of the card. Opens the whole photo.")
+  }
+}
+
 private struct CardDetail: View {
   let card: SavedCard
   let photo: UIImage?
@@ -138,6 +175,7 @@ private struct CardDetail: View {
   let onDelete: () -> Void
 
   @State private var clientLine: String?
+  @State private var zoomed: ZoomedPhoto?
   @State private var contactLine: String?
   @State private var savingContact = false
   @Environment(\.dismiss) private var dismiss
@@ -171,19 +209,12 @@ private struct CardDetail: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Theme.Space.x16) {
-        if let photo {
-          Image(uiImage: photo)
-            .resizable()
-            .scaledToFit()
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .accessibilityLabel("Photo of the card")
-        }
-        if let back {
-          Image(uiImage: back)
-            .resizable()
-            .scaledToFit()
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .accessibilityLabel("Photo of the back of the card")
+        if photo != nil || back != nil {
+          // Card-shaped frames side by side; a tap shows the whole photo.
+          HStack(spacing: Theme.Space.x10) {
+            if let photo { CardPhoto(image: photo, label: "Front") { zoomed = ZoomedPhoto(image: photo) } }
+            if let back { CardPhoto(image: back, label: "Back") { zoomed = ZoomedPhoto(image: back) } }
+          }
         }
         VStack(alignment: .leading, spacing: Theme.Space.x4) {
           Text(card.heading)
@@ -244,8 +275,18 @@ private struct CardDetail: View {
         .buttonStyle(PressStyle())
       }
       .padding(Theme.Space.gutter)
+      .padding(.top, Theme.Space.x16)
     }
     .background(Theme.ground)
     .presentationDragIndicator(.visible)
+    .sheet(item: $zoomed) { photo in
+      Image(uiImage: photo.image)
+        .resizable()
+        .scaledToFit()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+        .presentationDragIndicator(.visible)
+        .accessibilityLabel("The whole photo of the card")
+    }
   }
 }

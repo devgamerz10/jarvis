@@ -24,8 +24,12 @@ enum CardSorter {
     return false
   }
 
-  /// The card's fields from its recognised lines, top to bottom.
+  /// The card's fields from its recognised lines, top to bottom, tidied for showing.
   static func fields(from lines: [String]) async -> CardFields {
+    await sorted(from: lines).tidied(lines: lines)
+  }
+
+  private static func sorted(from lines: [String]) async -> CardFields {
     let found = CardContactDetector.find(in: lines.joined(separator: "\n"))
     let ruled = CardFields.fromLines(lines, phones: found.phones, emails: found.emails, urls: found.urls)
     guard isModelAvailable, !lines.isEmpty else { return ruled }

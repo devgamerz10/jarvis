@@ -110,6 +110,27 @@ final class CardFieldsTests: XCTestCase {
             address: "Ring Road, Surat 395002"))
     }
 
+    func testTidyingACardPrintedInCapitalsWithASplitLogo() {
+        let lines = [
+            "DHARMESH SADADIWALA", "+91 9925233666 / +91 8758733666", "amishaconsultancy76@gmail.com",
+            "AMISHA", "CONSULTANCY", "Cover Your Life Journey...", "\u{2022} G-15, Raj Victoria, New Pal Road, Surat.",
+        ]
+        let read = CardFields(
+            name: "DHARMESH SADADIWALA", company: "CONSULTANCY", title: "Cover Your Life Journey...",
+            phones: ["+91 9925233666"], address: "\u{2022} G-15, Raj Victoria, New Pal Road, Surat.")
+        let tidy = read.tidied(lines: lines)
+        XCTAssertEqual(tidy.name, "Dharmesh Sadadiwala")
+        XCTAssertEqual(tidy.company, "Amisha Consultancy")
+        XCTAssertNil(tidy.title)
+        XCTAssertEqual(tidy.address, "G-15, Raj Victoria, New Pal Road, Surat.")
+    }
+
+    func testTidyingLeavesAnOrdinaryCardAlone() {
+        let read = CardFields(name: "Kiran Shah", company: "Shah Exports LLP", title: "Managing Director")
+        XCTAssertEqual(read.tidied(lines: ["Kiran Shah", "Managing Director", "Shah Exports LLP"]), read)
+        XCTAssertEqual(CardFields.normalCase("SHAH EXPORTS LLP"), "Shah Exports LLP")
+    }
+
     func testNoAddressOnACardWithoutOne() {
         let lines = ["Anika Shah", "Purchase Head", "Northlight Textiles", "+91 98200 12345"]
         XCTAssertNil(CardFields.address(in: lines, phones: ["+91 98200 12345"], emails: [], urls: []))

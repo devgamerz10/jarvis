@@ -89,6 +89,7 @@ struct ClientContactRow: View {
         .textRole(.rowTitle)
         .foregroundStyle(Theme.text)
         .lineLimit(line.id == "address" ? 3 : 1)
+        .minimumScaleFactor(line.id == "address" ? 1 : 0.7)
         .truncationMode(.middle)
       Spacer(minLength: Theme.Space.x8)
       if line.url != nil {

@@ -92,6 +92,54 @@ public struct CardFields: Codable, Equatable, Sendable {
         return merged
     }
 
+    /// The fields cleaned up for showing, using the card's recognised `lines`:
+    /// - a name or company printed in capitals is written normally ("DHARMESH" to "Dharmesh");
+    /// - a company split over two lines by its logo is joined ("AMISHA" + "CONSULTANCY");
+    /// - a slogan picked as the job title is dropped;
+    /// - a symbol read in front of the address (a map pin) is removed.
+    public func tidied(lines: [String]) -> CardFields {
+        var result = self
+        let clean = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+        if let role = result.title {
+            let slogan = role.hasSuffix("...") || role.hasSuffix("\u{2026}") || role.hasSuffix("..")
+            let long = role.split(separator: " ").count > 3 && !Self.hasTitleWord(role)
+            if slogan || long { result.title = nil }
+        }
+
+        if let firm = result.company, firm.split(separator: " ").count == 1,
+           let index = clean.firstIndex(of: firm), index > 0 {
+            let above = clean[index - 1]
+            let wordCount = above.split(separator: " ").count
+            let lettersOnly = !above.isEmpty && above.allSatisfy { $0.isLetter || $0 == " " || $0 == "&" }
+            if (1...2).contains(wordCount), lettersOnly, above != result.name, above != result.title {
+                result.company = above + " " + firm
+            }
+        }
+
+        result.name = result.name.map(Self.normalCase)
+        result.company = result.company.map(Self.normalCase)
+        if let place = result.address {
+            let trimmed = String(place.drop(while: { !$0.isLetter && !$0.isNumber }))
+            result.address = trimmed.isEmpty ? nil : trimmed
+        }
+        return result
+    }
+
+    /// Words printed all in capitals become capitalised words; anything else is left alone.
+    static func normalCase(_ text: String) -> String {
+        let letters = text.filter { $0.isLetter }
+        guard letters.count >= 3, letters == letters.uppercased() else { return text }
+        return text.split(separator: " ").map { word -> String in
+            // Short all-capital words are usually abbreviations (LLP, PVT, IT).
+            let bare = word.filter { $0.isLetter }
+            if bare.count <= 3 && word.count == bare.count && ["LLP", "PVT", "LTD", "IT", "LLC", "INC", "CO"].contains(String(bare)) {
+                return String(word)
+            }
+            return word.prefix(1).uppercased() + word.dropFirst().lowercased()
+        }.joined(separator: " ")
+    }
+
     private static let titleWords: Set<String> = [
         "director", "manager", "head", "founder", "ceo", "cfo", "coo", "cto", "md", "partner",
         "engineer", "consultant", "advisor", "adviser", "officer", "executive", "president",
