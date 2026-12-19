@@ -26,18 +26,18 @@ struct JarvisLive: Widget {
       return DynamicIsland {
         // The mascot sits in the middle with the bars on both sides of him.
         DynamicIslandExpandedRegion(.leading) {
-          Signal(state: state, height: 26, barsOnly: true)
+          Signal(state: state, height: 22, barsOnly: true)
             .frame(maxWidth: .infinity, minHeight: Hero.size, alignment: .trailing)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          Signal(state: state, height: 26)
+          Signal(state: state, height: 22, barsOnly: true)
             .frame(maxWidth: .infinity, minHeight: Hero.size, alignment: .leading)
         }
         DynamicIslandExpandedRegion(.center) {
           Hero(state: state)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(spacing: 6) {
+          VStack(spacing: 4) {
             HStack(spacing: 6) {
               Text(state.label)
                 .font(.system(.subheadline, design: .rounded).weight(.semibold))
@@ -100,11 +100,21 @@ private enum Look {
 /// The ring grows a little with the voice, so he seems to listen.
 private struct Hero: View {
   let state: LiveState
-  static let size: CGFloat = 54
+  static let size: CGFloat = 44
 
   private var loudness: CGFloat {
     guard Look.isListening(state.stage), !state.bars.isEmpty else { return 0 }
     return CGFloat(state.bars.reduce(0, +) / Double(state.bars.count))
+  }
+
+  private var badge: String? {
+    switch state.stage {
+    case .done: return "checkmark.circle.fill"
+    case .answer: return "text.bubble.fill"
+    case .asking: return "questionmark.circle.fill"
+    case .trouble: return "exclamationmark.circle.fill"
+    case .ready, .listening, .thinking: return nil
+    }
   }
 
   var body: some View {
@@ -115,8 +125,16 @@ private struct Hero: View {
         .frame(width: Self.size, height: Self.size)
         .scaleEffect(1.04 + loudness * 0.22)
         .blur(radius: 5)
-      Face(state: state, size: Self.size - 8)
+      Face(state: state, size: Self.size - 6)
         .overlay(Circle().strokeBorder(colour, lineWidth: 2))
+      // The outcome sits on him as a small badge.
+      if let badge {
+        Image(systemName: badge)
+          .font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(colour)
+          .background(Circle().fill(Color.black).padding(1))
+          .offset(x: Self.size * 0.36, y: Self.size * 0.34)
+      }
     }
     .frame(width: Self.size, height: Self.size)
     .animation(.smooth(duration: 0.4), value: state.bars)

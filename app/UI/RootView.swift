@@ -56,7 +56,7 @@ struct RootView: View {
           .zIndex(1)
       }
     }
-    .animation(reduceMotion ? Theme.Motion.easeOut(Theme.Motion.quick) : Theme.Motion.easeOut(Theme.Motion.move), value: tab)
+    .animation(.easeInOut(duration: reduceMotion ? Theme.Motion.quick : 0.3), value: tab)
     .preferredColorScheme(.dark)
     .tint(Theme.accent)
     .task(id: conversation.phase) { await follow(conversation.phase) }
@@ -127,11 +127,9 @@ struct RootView: View {
   /// the page it replaces fades out quickly. With Reduce Motion both only fade.
   private var pageTransition: AnyTransition {
     if reduceMotion { return AnyTransition.opacity }
-    let arrive = AnyTransition.opacity
-      .combined(with: AnyTransition.offset(x: forward ? 18 : -18, y: 6))
-      .combined(with: AnyTransition.scale(scale: 0.985))
-    let leave = AnyTransition.opacity.animation(Theme.Motion.easeOut(Theme.Motion.quick))
-    return AnyTransition.asymmetric(insertion: arrive, removal: leave)
+    // Each page carries its own background, so the page itself must not move or
+    // the background is seen jumping. Both pages stay in place and cross-fade.
+    return AnyTransition.opacity
   }
 
   /// Listening grows in very slightly from 98%; with Reduce Motion it only fades.

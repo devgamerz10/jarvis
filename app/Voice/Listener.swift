@@ -112,6 +112,7 @@ final class Listener: ObservableObject {
     var hardLimit = start.addingTimeInterval(maxSeconds + 2)
     var kept = ""  // words heard before the microphone was reopened
     var reopened = false
+    var openFailures = 0
 
     while true {
       let run = ListenRun()
@@ -125,8 +126,11 @@ final class Listener: ObservableObject {
       } catch {
         run.cancel()
         current = nil
-        if reopened || stopRequested || Task.isCancelled { throw ListenerError.lostMicrophone }
-        reopened = true
+        // Started from the Action Button, iOS can refuse the microphone for the first
+        // moment, until the Live Activity is up. Wait a little and try again.
+        openFailures += 1
+        if reopened || openFailures > 4 || stopRequested || Task.isCancelled { throw ListenerError.lostMicrophone }
+        try? await Task.sleep(nanoseconds: 400_000_000)
         continue
       }
 
