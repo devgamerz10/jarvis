@@ -17,6 +17,7 @@ struct CaptureScreen: View {
   @StateObject private var model: CaptureModel
   @State private var showCamera = false
   @State private var forBack = false
+  @State private var typing = false
   @State private var libraryItem: PhotosPickerItem?
 
   /// Save hands the result to the matching closure, then calls `onClose`.
@@ -55,6 +56,15 @@ struct CaptureScreen: View {
       .padding(.horizontal, Theme.Space.gutter)
       .padding(.top, Theme.Space.x16)
       .padding(.bottom, Theme.Space.x16)
+      // A tap anywhere off a field puts the keyboard away.
+      .contentShape(Rectangle())
+      .onTapGesture { hideKeyboard() }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+      typing = true
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+      typing = false
     }
     .scrollDismissesKeyboard(.interactively)
     .safeAreaInset(edge: .bottom) { CaptureFoot { footButtons } }
@@ -100,7 +110,13 @@ struct CaptureScreen: View {
 
   @ViewBuilder
   private var footButtons: some View {
-    if model.phase == .waiting {
+    if typing {
+      // The number pad has no return key, so this is the way out of it.
+      Button(action: hideKeyboard) {
+        CaptureButtonLabel(title: "Done typing", symbol: "keyboard.chevron.compact.down", isMain: true)
+      }
+      .buttonStyle(PressStyle())
+    } else if model.phase == .waiting {
       PhotosPicker(selection: $libraryItem, matching: .images) {
         CaptureButtonLabel(title: "Choose photo", symbol: "photo.on.rectangle", isMain: false)
       }
@@ -191,6 +207,10 @@ struct CaptureScreen: View {
       }
       libraryItem = nil
     }
+  }
+
+  private func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
   }
 
   private func save() {
