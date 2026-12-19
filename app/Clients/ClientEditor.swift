@@ -30,13 +30,19 @@ struct ClientDraft {
 struct ClientEditor: View {
   let title: String
   let onSave: (ClientDraft) -> Void
+  /// Set when editing a saved client: shows the Delete button.
+  var onDelete: (() -> Void)?
 
   @State private var draft: ClientDraft
+  @State private var confirmingDelete = false
   @Environment(\.dismiss) private var dismiss
 
-  init(title: String, draft: ClientDraft, onSave: @escaping (ClientDraft) -> Void) {
+  init(
+    title: String, draft: ClientDraft, onDelete: (() -> Void)? = nil, onSave: @escaping (ClientDraft) -> Void
+  ) {
     self.title = title
     self.onSave = onSave
+    self.onDelete = onDelete
     _draft = State(initialValue: draft)
   }
 
@@ -68,6 +74,20 @@ struct ClientEditor: View {
             .textContentType(.fullStreetAddress)
             .textInputAutocapitalization(.words)
         }
+        if onDelete != nil {
+          Section {
+            Button("Delete client", role: .destructive) { confirmingDelete = true }
+          } footer: {
+            Text("This also deletes the notes kept about them.")
+          }
+        }
+      }
+      .confirmationDialog("Delete this client?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+        Button("Delete", role: .destructive) {
+          onDelete?()
+          dismiss()
+        }
+        Button("Cancel", role: .cancel) {}
       }
       .scrollContentBackground(.hidden)
       .background(Theme.ground)

@@ -13,6 +13,7 @@ struct ClientBriefScreen: View {
 
   @State private var newNote = ""
   @State private var editing = false
+  @Environment(\.dismiss) private var leave
 
   init(store: ClientStore, clientID: UUID, speak: @escaping (String) -> Void) {
     _store = ObservedObject(wrappedValue: store)
@@ -46,7 +47,13 @@ struct ClientBriefScreen: View {
     }
     .sheet(isPresented: $editing) {
       if let client = store.client(clientID) {
-        ClientEditor(title: "Edit client", draft: ClientDraft(client)) { draft in
+        ClientEditor(
+          title: "Edit client", draft: ClientDraft(client),
+          onDelete: {
+            store.remove(clientID)
+            leave()
+          }
+        ) { draft in
           var changed = client
           changed.name = draft.name
           changed.company = draft.company
