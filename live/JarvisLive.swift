@@ -24,21 +24,34 @@ struct JarvisLive: Widget {
     } dynamicIsland: { context in
       let state = context.state
       return DynamicIsland {
+        // The mascot sits in the middle with the bars on both sides of him.
         DynamicIslandExpandedRegion(.leading) {
-          Face(state: state, size: 46)
+          Signal(state: state, height: 26, barsOnly: true)
+            .frame(maxWidth: .infinity, minHeight: Hero.size, alignment: .trailing)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          Signal(state: state, height: 30).frame(height: 46)
+          Signal(state: state, height: 26)
+            .frame(maxWidth: .infinity, minHeight: Hero.size, alignment: .leading)
         }
         DynamicIslandExpandedRegion(.center) {
-          Text(state.label)
-            .font(.system(.headline, design: .rounded))
-            .foregroundStyle(Look.colour(state.stage))
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+          Hero(state: state)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          Words(state: state)
+          VStack(spacing: 6) {
+            HStack(spacing: 6) {
+              Text(state.label)
+                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                .foregroundStyle(Look.colour(state.stage))
+                .fixedSize()
+              Text(state.text)
+                .font(.system(.subheadline, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .contentTransition(.opacity)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            IslandButtons(live: Look.isLive(state.stage), listening: Look.isListening(state.stage))
+          }
         }
       } compactLeading: {
         Face(state: state, size: 24)
@@ -61,6 +74,17 @@ struct JarvisLive: Widget {
 private enum Look {
   static let ground = Color(red: 21 / 255, green: 23 / 255, blue: 27 / 255).opacity(0.92)
 
+  static func isLive(_ stage: LiveState.Stage) -> Bool {
+    switch stage {
+    case .ready, .listening, .thinking, .asking: return true
+    case .done, .answer, .trouble: return false
+    }
+  }
+
+  static func isListening(_ stage: LiveState.Stage) -> Bool {
+    stage == .ready || stage == .listening
+  }
+
   static func colour(_ stage: LiveState.Stage) -> Color {
     switch stage {
     case .ready, .listening, .answer: return Color(red: 64 / 255, green: 156 / 255, blue: 1)
@@ -71,10 +95,39 @@ private enum Look {
   }
 }
 
+/// The mascot in the middle of the island, inside a ring in the colour of the moment.
+/// The ring grows a little with the voice, so he seems to listen.
+private struct Hero: View {
+  let state: LiveState
+  static let size: CGFloat = 54
+
+  private var loudness: CGFloat {
+    guard Look.isListening(state.stage), !state.bars.isEmpty else { return 0 }
+    return CGFloat(state.bars.reduce(0, +) / Double(state.bars.count))
+  }
+
+  var body: some View {
+    let colour = Look.colour(state.stage)
+    ZStack {
+      Circle()
+        .fill(colour.opacity(0.28))
+        .frame(width: Self.size, height: Self.size)
+        .scaleEffect(1.04 + loudness * 0.22)
+        .blur(radius: 5)
+      Face(state: state, size: Self.size - 8)
+        .overlay(Circle().strokeBorder(colour, lineWidth: 2))
+    }
+    .frame(width: Self.size, height: Self.size)
+    .animation(.smooth(duration: 0.4), value: state.bars)
+    .animation(.smooth(duration: 0.4), value: state.stage)
+  }
+}
+
 private struct LockCard: View {
   let state: LiveState
 
   var body: some View {
+   VStack(spacing: 0) {
     HStack(spacing: 14) {
       Face(state: state, size: 46)
       VStack(alignment: .leading, spacing: 4) {
@@ -86,7 +139,12 @@ private struct LockCard: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       Signal(state: state, height: 30)
     }
-    .padding(16)
+    .padding([.top, .horizontal], 16)
+    IslandButtons(live: Look.isLive(state.stage), listening: Look.isListening(state.stage))
+      .padding(.horizontal, 16)
+      .padding(.top, 10)
+      .padding(.bottom, 14)
+   }
   }
 }
 
@@ -132,6 +190,8 @@ private struct Face: View {
 private struct Signal: View {
   let state: LiveState
   let height: CGFloat
+  /// The left-hand copy: bars while listening, nothing otherwise.
+  var barsOnly = false
 
   var body: some View {
     let colour = Look.colour(state.stage)
@@ -155,6 +215,7 @@ private struct Signal: View {
           }
         }
         .animation(.smooth(duration: 0.4), value: state.beat)
+      case _ where barsOnly: Color.clear.frame(width: 1)
       case .done: mark("checkmark.circle.fill", colour)
       case .answer: mark("text.bubble.fill", colour)
       case .asking: mark("questionmark.circle.fill", colour)

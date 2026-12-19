@@ -97,6 +97,7 @@ final class Listener: ObservableObject {
     maxSeconds: Double = 30, silenceSeconds: Double = 1.5, onReady: (() -> Void)? = nil
   ) async throws -> String {
     stopRequested = false
+    finishRequested = false
     partial = ""
     level = 0
     defer { level = 0 }
@@ -140,7 +141,7 @@ final class Listener: ObservableObject {
           lastChange = now
           partial = Self.join(kept, lastText)
         }
-        if stopRequested || Task.isCancelled { break }
+        if stopRequested || finishRequested || Task.isCancelled { break }
         if snap.interrupted {
           interrupted = true
           break
@@ -180,6 +181,12 @@ final class Listener: ObservableObject {
       return text
     }
   }
+
+  /// "Done" on the island: stop listening now and keep what was heard.
+  func finishNow() {
+    finishRequested = true
+  }
+  private var finishRequested = false
 
   func stop() {
     stopRequested = true

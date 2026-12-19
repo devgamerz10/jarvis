@@ -29,7 +29,15 @@ struct JarvisApp: App {
         speaker: runtime.speaker, conversation: runtime.conversation, metaStart: runtime.metaStart
       )
       .preferredColorScheme(.dark)
-      .onOpenURL { url in runtime.metaStart.handle(url: url) }
+      .onOpenURL { url in
+        // "Scan card" on the island opens the camera; anything else is Meta's callback.
+        if url.host == "scan-card" {
+          runtime.conversation.cancel()
+          runtime.capture.mode = .card
+        } else {
+          runtime.metaStart.handle(url: url)
+        }
+      }
       .task {
         if configureError == nil { runtime.metaStart.begin() }
         await runtime.notifier.requestPermission()
