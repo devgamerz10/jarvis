@@ -42,7 +42,7 @@ struct IslandButtons: View {
   /// The microphone is off for a moment.
   var muted = false
 
-  static let height: CGFloat = 34
+  static let height: CGFloat = 42
 
   var body: some View {
     HStack(spacing: 0) {
@@ -65,16 +65,16 @@ struct IslandButtons: View {
         if listening {
           Spacer(minLength: 6)
           Button(intent: DoneSpeakingIntent()) {
-            Image(systemName: "checkmark")
-              .font(.system(size: 18, weight: .bold))
+            Label("Done", systemImage: "checkmark")
+              .font(.system(.subheadline, design: .rounded).weight(.bold))
               .foregroundStyle(.white)
-              .frame(width: Self.height, height: Self.height)
+              .frame(width: 92, height: Self.height)
               .background(
-                Circle().fill(
+                Capsule().fill(
                   LinearGradient(
                     colors: [Color(red: 64 / 255, green: 156 / 255, blue: 1), Color(red: 10 / 255, green: 100 / 255, blue: 230 / 255)],
                     startPoint: .top, endPoint: .bottom)))
-              .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
+              .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
           }
           .buttonStyle(.plain)
           .accessibilityLabel("Done speaking")
@@ -108,13 +108,13 @@ struct IslandButtons: View {
   /// A round glass button with one symbol; filled white when it is switched on.
   private func round(_ symbol: String, filled: Bool) -> some View {
     Image(systemName: symbol)
-      .font(.system(size: 17, weight: .semibold))
+      .font(.system(size: 18, weight: .semibold))
       .foregroundStyle(filled ? Color.black : Color.white)
       .frame(width: Self.height, height: Self.height)
       .background(
         Circle().fill(
           LinearGradient(
-            colors: filled ? [Color.white, Color.white] : [Color.white.opacity(0.24), Color.white.opacity(0.08)],
+            colors: filled ? [Color.white, Color.white] : [Color.white.opacity(0.2), Color.white.opacity(0.12)],
             startPoint: .top, endPoint: .bottom)))
       .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
   }

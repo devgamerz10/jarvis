@@ -40,14 +40,12 @@ struct ClientsScreen: View {
         opened = client?.id
       }
     }
-    .confirmationDialog(
-      deleteTitle,
-      isPresented: deleteAsked,
-      titleVisibility: .visible,
-      presenting: pendingDelete
-    ) { client in
+    // An alert in the middle of the screen: a bottom dialog opened over the tab bar.
+    .alert(deleteTitle, isPresented: deleteAsked, presenting: pendingDelete) { client in
       Button("Delete", role: .destructive) { store.remove(client.id) }
       Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("This cannot be undone.")
     }
   }
 

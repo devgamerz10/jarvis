@@ -82,7 +82,7 @@ struct ClientEditor: View {
           }
         }
       }
-      .confirmationDialog("Delete this client?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+      .alert("Delete this client?", isPresented: $confirmingDelete) {
         Button("Delete", role: .destructive) {
           onDelete?()
           dismiss()

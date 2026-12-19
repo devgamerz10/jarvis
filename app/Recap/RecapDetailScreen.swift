@@ -35,7 +35,7 @@ struct RecapDetailScreen: View {
         Button("Cancel", role: .cancel) {}
         Button("Save") { store.rename(recapID, to: nameDraft) }
       }
-      .confirmationDialog("Delete this recap?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+      .alert("Delete this recap?", isPresented: $confirmingDelete) {
         Button("Delete", role: .destructive) {
           store.delete(recapID)
           dismiss()

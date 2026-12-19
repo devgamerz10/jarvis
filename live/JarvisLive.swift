@@ -24,35 +24,38 @@ struct JarvisLive: Widget {
     } dynamicIsland: { context in
       let state = context.state
       return DynamicIsland {
-        // The mascot sits in the middle with the bars on both sides of him.
+        // Laid out like a call: the mascot on the left, who and what beside him,
+        // the voice on the right, and one row of buttons underneath.
         DynamicIslandExpandedRegion(.leading) {
-          Signal(state: state, height: 22, barsOnly: true)
-            .frame(maxWidth: .infinity, minHeight: Hero.size, alignment: .trailing)
+          Hero(state: state)
+            .padding(.leading, 4)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          Signal(state: state, height: 22, barsOnly: true)
-            .frame(maxWidth: .infinity, minHeight: Hero.size, alignment: .leading)
+          Signal(state: state, height: 30, barsOnly: true)
+            .frame(minHeight: Hero.size, alignment: .center)
+            .padding(.trailing, 6)
         }
         DynamicIslandExpandedRegion(.center) {
-          Hero(state: state)
+          VStack(alignment: .leading, spacing: 1) {
+            Text(state.text.isEmpty ? "Jarvis" : state.label)
+              .font(.system(.caption, design: .rounded).weight(.medium))
+              .foregroundStyle(state.text.isEmpty ? Color.white.opacity(0.55) : Look.colour(state.stage))
+              .lineLimit(1)
+            Text(state.text.isEmpty ? state.label : state.text)
+              .font(.system(.headline, design: .rounded))
+              .foregroundStyle(state.text.isEmpty ? Look.colour(state.stage) : Color.white)
+              .lineLimit(1)
+              .minimumScaleFactor(0.75)
+              .contentTransition(.opacity)
+          }
+          .frame(maxWidth: .infinity, minHeight: Hero.size, alignment: .leading)
+          .padding(.leading, 6)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(spacing: 4) {
-            HStack(spacing: 6) {
-              Text(state.label)
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                .foregroundStyle(Look.colour(state.stage))
-                .fixedSize()
-              Text(state.text)
-                .font(.system(.subheadline, design: .rounded))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .contentTransition(.opacity)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            IslandButtons(
-              live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted)
-          }
+          IslandButtons(
+            live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted)
+            .padding(.top, 8)
+            .padding(.horizontal, 4)
         }
       } compactLeading: {
         Face(state: state, size: 24)
@@ -100,7 +103,7 @@ private enum Look {
 /// The ring grows a little with the voice, so he seems to listen.
 private struct Hero: View {
   let state: LiveState
-  static let size: CGFloat = 44
+  static let size: CGFloat = 50
 
   private var loudness: CGFloat {
     guard Look.isListening(state.stage), !state.bars.isEmpty else { return 0 }
@@ -218,11 +221,14 @@ private struct Signal: View {
     Group {
       switch state.stage {
       case .ready, .listening:
+        // In silence the bars rest in the shape of a wave, not a row of dots.
+        let middle = Double(max(state.bars.count - 1, 1)) / 2
         HStack(spacing: height / 8) {
-          ForEach(Array(state.bars.enumerated()), id: \.offset) { _, bar in
+          ForEach(Array(state.bars.enumerated()), id: \.offset) { index, bar in
+            let rest = 0.5 - 0.3 * abs(Double(index) - middle) / middle
             Capsule()
-              .fill(colour)
-              .frame(width: height / 7, height: max(height / 7, height * bar))
+              .fill(colour.opacity(bar > rest ? 1 : 0.6))
+              .frame(width: height / 7, height: height * max(rest, bar))
           }
         }
         .animation(.smooth(duration: 0.45), value: state.bars)

@@ -113,6 +113,7 @@ final class Listener: ObservableObject {
     var kept = ""  // words heard before the microphone was reopened
     var reopened = false
     var openFailures = 0
+    var reopens = 0
 
     while true {
       let run = ListenRun()
@@ -129,7 +130,7 @@ final class Listener: ObservableObject {
         // Started from the Action Button, iOS can refuse the microphone for the first
         // moment, until the Live Activity is up. Wait a little and try again.
         openFailures += 1
-        if reopened || openFailures > 4 || stopRequested || Task.isCancelled { throw ListenerError.lostMicrophone }
+        if openFailures > 4 || stopRequested || Task.isCancelled { throw ListenerError.lostMicrophone }
         try? await Task.sleep(nanoseconds: 400_000_000)
         continue
       }
@@ -174,8 +175,12 @@ final class Listener: ObservableObject {
           partial = kept
           return kept
         }
-        if reopened { throw ListenerError.lostMicrophone }
+        // A route can change more than once in a moment (glasses or earphones joining
+        // and leaving), so the microphone is reopened up to three times.
+        reopens += 1
+        if reopens > 3 { throw ListenerError.lostMicrophone }
         reopened = true
+        try? await Task.sleep(nanoseconds: 250_000_000)
         continue
       }
 
