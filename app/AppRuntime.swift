@@ -22,6 +22,7 @@ final class AppRuntime {
   let clients = ClientStore()
   let money = MoneyStore()
   let ideas = IdeaStore()
+  let cards = CardStore()
   let recaps = RecapStore()
   let capture = CaptureRequest()
 

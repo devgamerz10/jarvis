@@ -8,6 +8,7 @@ import SwiftUI
 struct MoreScreen: View {
   @Binding var tab: RootTab
   @ObservedObject var recaps: RecapStore
+  @ObservedObject var cards: CardStore
   let onCapture: (CaptureCommand) -> Void
 
   var body: some View {
@@ -38,8 +39,8 @@ struct MoreScreen: View {
       .bareRow(below: Theme.Space.x16)
 
       VStack(spacing: 0) {
-        MoreRow(icon: "person.text.rectangle", title: "Scan a business card", detail: "Saves the person as a client") {
-          onCapture(.card)
+        MoreRow(icon: "person.text.rectangle", title: "Business cards", detail: cardsDetail) {
+          tab = .cards
         }
         MoreDivider()
         MoreRow(icon: "receipt", title: "Scan a bill", detail: "Adds it to Money") { onCapture(.bill) }
@@ -53,6 +54,14 @@ struct MoreScreen: View {
     }
     .bareList()
     .background(Backdrop(layout: .status))
+  }
+
+  private var cardsDetail: String {
+    switch cards.cards.count {
+    case 0: return "Scan a card and keep it here"
+    case 1: return "1 card saved. Scan another"
+    default: return "\(cards.cards.count) cards saved. Scan another"
+    }
   }
 
   private var line: String {

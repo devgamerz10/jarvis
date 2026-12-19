@@ -9,7 +9,7 @@ import SwiftUI
 import UIKit
 
 struct CaptureScreen: View {
-  let onCard: (CardFields) -> Void
+  let onCard: (_ fields: CardFields, _ photo: Data?) -> Void
   let onBill: (_ totalPaise: Int, _ merchant: String, _ date: Date, _ isBusiness: Bool) -> Void
   let onPhotoNote: (_ text: String, _ imageData: Data) -> Void
   let onClose: () -> Void
@@ -21,7 +21,7 @@ struct CaptureScreen: View {
   /// Save hands the result to the matching closure, then calls `onClose`.
   init(
     mode: CaptureCommand,
-    onCard: @escaping (CardFields) -> Void = { _ in },
+    onCard: @escaping (_ fields: CardFields, _ photo: Data?) -> Void = { _, _ in },
     onBill: @escaping (_ totalPaise: Int, _ merchant: String, _ date: Date, _ isBusiness: Bool) -> Void = { _, _, _, _ in },
     onPhotoNote: @escaping (_ text: String, _ imageData: Data) -> Void = { _, _ in },
     onClose: @escaping () -> Void
@@ -112,7 +112,7 @@ struct CaptureScreen: View {
 
   private var heading: String {
     switch model.mode {
-    case .card: return "New contact read from the card"
+    case .card: return "Details read from the card"
     case .bill: return "Bill read from the photo"
     case .photoNote: return "Photo note"
     }
@@ -136,7 +136,7 @@ struct CaptureScreen: View {
 
   private var saveTitle: String {
     switch model.mode {
-    case .card: return "Save contact"
+    case .card: return "Save card"
     case .bill: return "Save bill"
     case .photoNote: return "Save note"
     }
@@ -181,7 +181,7 @@ struct CaptureScreen: View {
   private func save() {
     switch model.mode {
     case .card:
-      onCard(model.card.fields)
+      onCard(model.card.fields, model.photoData())
     case .bill:
       guard let paise = model.bill.paise, paise > 0 else { return }
       let merchant = model.bill.merchant.trimmingCharacters(in: .whitespacesAndNewlines)

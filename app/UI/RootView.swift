@@ -61,11 +61,10 @@ struct RootView: View {
     .sheet(item: $capture.mode) { mode in
       CaptureScreen(
         mode: mode,
-        onCard: { fields in
-          _ = runtime.clients.addFromCard(
-            name: fields.name, company: fields.company,
-            phone: fields.phones.first, email: fields.emails.first,
-            address: fields.address)
+        onCard: { fields, photo in
+          // Kept as a card, not a client: most cards come from booths and visits.
+          runtime.cards.add(fields, photo: photo)
+          tab = .cards
         },
         onBill: { paise, merchant, date, isBusiness in
           runtime.money.addFromBill(totalPaise: paise, merchant: merchant, date: date, isBusiness: isBusiness)
@@ -87,11 +86,22 @@ struct RootView: View {
     case .money:
       MoneyScreen(store: runtime.money)
     case .more:
-      MoreScreen(tab: $tab, recaps: runtime.recaps, onCapture: { capture.mode = $0 })
+      MoreScreen(tab: $tab, recaps: runtime.recaps, cards: runtime.cards, onCapture: { capture.mode = $0 })
     case .notes:
       NotesScreen(store: store)
     case .ideas:
       IdeasScreen(store: runtime.ideas)
+    case .cards:
+      CardsScreen(
+        store: runtime.cards,
+        onScan: { capture.mode = .card },
+        onMakeClient: { card in
+          let client = runtime.clients.addFromCard(
+            name: card.fields.name, company: card.fields.company,
+            phone: card.fields.phones.first, email: card.fields.emails.first,
+            address: card.fields.address)
+          return "\(client.name) is in Clients."
+        })
     case .recaps:
       RecapsScreen(store: runtime.recaps)
     case .status:
@@ -128,11 +138,11 @@ struct RootView: View {
 enum RootTab: Hashable {
   case today, clients, money, more
   // Reached from More; the bar keeps More lit while one of these is open.
-  case notes, ideas, recaps, status
+  case notes, ideas, recaps, status, cards
 
   var barTab: RootTab {
     switch self {
-    case .notes, .ideas, .recaps, .status: return .more
+    case .notes, .ideas, .recaps, .status, .cards: return .more
     default: return self
     }
   }
