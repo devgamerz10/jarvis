@@ -23,7 +23,7 @@ final class RecapStore: ObservableObject {
   private let recorder = RecapRecorder()
   private let recapper = Recapper()
   private let file = JSONFile<Recap>(name: "recaps")
-  private var isStarting = false
+  private(set) var isStarting = false
   private var startedAt: Date?
 
   init() {
