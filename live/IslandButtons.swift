@@ -1,4 +1,5 @@
-// The row of buttons under the mascot: Scan card, Done and a red cancel.
+// The row of buttons under the mascot: scan a card, a wide Done, the microphone
+// and a red cancel. Only Done carries a word; the others are round symbols.
 
 import AppIntents
 import SwiftUI
@@ -38,22 +39,22 @@ struct IslandButtons: View {
   var body: some View {
     HStack(spacing: 8) {
       Link(destination: URL(string: "jarvisglasses://scan-card")!) {
-        pill("Scan card", symbol: "person.text.rectangle")
+        if live {
+          round("viewfinder", filled: false)
+        } else {
+          pill("Scan a card", symbol: "viewfinder", strong: false)
+        }
       }
+      .accessibilityLabel("Scan a business card")
       .accessibilityHint("Opens Jarvis on the camera.")
       if live {
         if listening {
           Button(intent: DoneSpeakingIntent()) {
-            pill("Done", symbol: "checkmark")
+            pill("Done", symbol: "checkmark", strong: true)
           }
           .buttonStyle(.plain)
           Button(intent: ToggleMicIntent()) {
-            Image(systemName: muted ? "mic.slash.fill" : "mic.fill")
-              .font(.system(size: 16, weight: .semibold))
-              .foregroundStyle(muted ? Color.black : Color.white)
-              .frame(width: Self.height, height: Self.height)
-              .background(Circle().fill(muted ? Color.white : Color.white.opacity(0.16)))
-              .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
+            round(muted ? "mic.slash.fill" : "mic.fill", filled: muted)
               .contentTransition(.symbolEffect(.replace))
           }
           .buttonStyle(.plain)
@@ -77,8 +78,28 @@ struct IslandButtons: View {
     }
   }
 
-  /// A glass pill: a soft fill with a bright top edge.
-  private func pill(_ title: String, symbol: String) -> some View {
+  /// A round glass button with one symbol; filled white when it is switched on.
+  private func round(_ symbol: String, filled: Bool) -> some View {
+    Image(systemName: symbol)
+      .font(.system(size: 17, weight: .semibold))
+      .foregroundStyle(filled ? Color.black : Color.white)
+      .frame(width: Self.height, height: Self.height)
+      .background(
+        Circle().fill(
+          LinearGradient(
+            colors: filled ? [Color.white, Color.white] : [Color.white.opacity(0.24), Color.white.opacity(0.08)],
+            startPoint: .top, endPoint: .bottom)))
+      .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
+  }
+
+  /// A pill with a bright top edge: blue for the main action, glass otherwise.
+  private func pill(_ title: String, symbol: String, strong: Bool) -> some View {
+    let top = strong ? Color(red: 64 / 255, green: 156 / 255, blue: 1) : Color.white.opacity(0.24)
+    let bottom = strong ? Color(red: 10 / 255, green: 100 / 255, blue: 230 / 255) : Color.white.opacity(0.08)
+    return pillBody(title, symbol: symbol, top: top, bottom: bottom)
+  }
+
+  private func pillBody(_ title: String, symbol: String, top: Color, bottom: Color) -> some View {
     Label(title, systemImage: symbol)
       .font(.system(.subheadline, design: .rounded).weight(.semibold))
       .foregroundStyle(.white)
@@ -87,9 +108,7 @@ struct IslandButtons: View {
       .frame(maxWidth: .infinity, minHeight: Self.height)
       .background(
         Capsule().fill(
-          LinearGradient(
-            colors: [Color.white.opacity(0.24), Color.white.opacity(0.08)],
-            startPoint: .top, endPoint: .bottom)))
+          LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)))
       .overlay(
         Capsule().strokeBorder(
           LinearGradient(
