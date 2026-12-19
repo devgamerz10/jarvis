@@ -53,6 +53,7 @@ final class Island {
   /// True while a meeting recap is recording. iOS expects the Live Activity to stay
   /// up for as long as the microphone is in use, so the island stays until it stops.
   var isRecordingMeeting: () -> Bool = { false }
+  var meetingStartedAt: () -> Date? = { nil }
 
   private func follow(_ activity: Activity<JarvisActivity>, from first: LiveState) async {
     var sent = first
@@ -71,8 +72,9 @@ final class Island {
       }
       if let pending = note {
         await send(pending, to: activity, opening: false)
-        // Wait up to ten seconds for the outcome, then show it for the usual time.
-        for _ in 0..<40 where note == pending && conversation.phase == .idle {
+        // Wait for the outcome, then show it for the usual time.
+        // Up to a minute: stopping a meeting writes its summary first.
+        for _ in 0..<240 where note == pending && conversation.phase == .idle {
           try? await Task.sleep(nanoseconds: Self.step)
         }
         if let outcome = note, outcome != pending {
@@ -95,7 +97,9 @@ final class Island {
         }
       }
       if isRecordingMeeting() && conversation.phase == .idle {
-        let meeting = LiveState(stage: .done, label: "Meeting recording", text: "Open Jarvis to stop it.")
+        let meeting = LiveState(
+          stage: .done, label: "Meeting recording", text: "Tap Stop when it ends.",
+          recordingSince: meetingStartedAt() ?? Date())
         if meeting != sent {
           await send(meeting, to: activity, opening: false)
           sent = meeting
@@ -104,7 +108,7 @@ final class Island {
           try? await Task.sleep(nanoseconds: Self.step)
         }
       }
-    } while conversation.phase != .idle
+    } while conversation.phase != .idle || note != nil || isRecordingMeeting()
     // Free the slot first, so a conversation started this instant gets its own island.
     worker = nil
     await activity.end(nil, dismissalPolicy: .immediate)

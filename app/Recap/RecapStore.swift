@@ -24,7 +24,7 @@ final class RecapStore: ObservableObject {
   private let recapper = Recapper()
   private let file = JSONFile<Recap>(name: "recaps")
   private(set) var isStarting = false
-  private var startedAt: Date?
+  private(set) var startedAt: Date?
 
   init() {
     recaps = file.load().sorted { $0.startedAt > $1.startedAt }

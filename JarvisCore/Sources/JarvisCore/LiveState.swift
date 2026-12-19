@@ -21,11 +21,13 @@ public struct LiveState: Codable, Hashable, Sendable {
     public var time: String?
     /// The microphone is switched off for a moment; Jarvis is still waiting.
     public var muted: Bool
+    /// When the meeting being recorded began; nil when none is.
+    public var recordingSince: Date?
 
     public init(
         stage: Stage, label: String, text: String = "",
         bars: [Double] = LiveState.bars(level: 0, beat: 0), beat: Int = 0, time: String? = nil,
-        muted: Bool = false
+        muted: Bool = false, recordingSince: Date? = nil
     ) {
         self.stage = stage
         self.label = label
@@ -34,6 +36,7 @@ public struct LiveState: Codable, Hashable, Sendable {
         self.beat = beat
         self.time = time
         self.muted = muted
+        self.recordingSince = recordingSince
     }
 
     /// The latest words matter while someone is speaking, so a long sentence loses its start.

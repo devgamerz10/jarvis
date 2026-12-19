@@ -59,6 +59,29 @@ struct StartRecapIntent: AudioRecordingIntent, LiveActivityIntent {
   }
 }
 
+/// "Stop" while a meeting records: stops it, writes the summary and saves the recap.
+struct StopRecapIntent: LiveActivityIntent {
+  static let title: LocalizedStringResource = "Stop the meeting recap"
+  static let isDiscoverable = false
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+  func perform() async throws -> some IntentResult {
+    let runtime = await MainActor.run { AppRuntime.shared }
+    let recording = await MainActor.run { () -> Bool in
+      guard runtime.recaps.isRecording else { return false }
+      runtime.island.note = LiveState(stage: .thinking, label: "Saving the meeting")
+      return true
+    }
+    guard recording else { return .result() }
+    let sentence = await runtime.recaps.stop()
+    await MainActor.run {
+      guard runtime.island.isShowing, runtime.island.note != nil else { return }
+      runtime.island.note = LiveState(stage: .done, label: "Meeting saved", text: sentence)
+    }
+    return .result()
+  }
+}
+
 /// The red button: stop, save nothing.
 struct CancelTalkIntent: LiveActivityIntent {
   static let title: LocalizedStringResource = "Cancel"

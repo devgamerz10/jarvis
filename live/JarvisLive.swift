@@ -57,7 +57,8 @@ struct JarvisLive: Widget {
         }
         DynamicIslandExpandedRegion(.bottom) {
           IslandButtons(
-            live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted)
+            live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted,
+            recordingSince: state.recordingSince)
             .padding(.top, 6)
             .padding(.horizontal, 4)
             .dynamicTypeSize(...DynamicTypeSize.large)
@@ -168,7 +169,8 @@ private struct LockCard: View {
     }
     .padding([.top, .horizontal], 16)
     IslandButtons(
-              live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted)
+              live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted,
+            recordingSince: state.recordingSince)
       .padding(.horizontal, 16)
       .padding(.top, 10)
       .padding(.bottom, 14)

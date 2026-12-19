@@ -27,6 +27,13 @@ struct StartRecapIntent: AudioRecordingIntent, LiveActivityIntent {
   func perform() async throws -> some IntentResult { .result() }
 }
 
+struct StopRecapIntent: LiveActivityIntent {
+  static let title: LocalizedStringResource = "Stop the meeting recap"
+  static let isDiscoverable = false
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  func perform() async throws -> some IntentResult { .result() }
+}
+
 struct CancelTalkIntent: LiveActivityIntent {
   static let title: LocalizedStringResource = "Cancel"
   static let isDiscoverable = false
@@ -41,10 +48,47 @@ struct IslandButtons: View {
   let listening: Bool
   /// The microphone is off for a moment.
   var muted = false
+  /// Set while a meeting records: the row becomes a running clock and a Stop button.
+  var recordingSince: Date?
 
   static let height: CGFloat = 40
 
   var body: some View {
+    if let recordingSince {
+      HStack(spacing: 10) {
+        HStack(spacing: 6) {
+          Circle()
+            .fill(Color(red: 1, green: 0.27, blue: 0.23))
+            .frame(width: 9, height: 9)
+          Text(timerInterval: recordingSince...Date.distantFuture, countsDown: false)
+            .font(.system(.subheadline, design: .rounded).weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+        }
+        .frame(maxWidth: .infinity, minHeight: Self.height)
+        .background(Capsule().fill(Color.white.opacity(0.12)))
+        .accessibilityLabel("Recording time")
+        Button(intent: StopRecapIntent()) {
+          Label("Stop", systemImage: "stop.fill")
+            .font(.system(.subheadline, design: .rounded).weight(.bold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: Self.height)
+            .background(
+              Capsule().fill(
+                LinearGradient(
+                  colors: [Color(red: 0.89, green: 0.28, blue: 0.23), Color(red: 0.66, green: 0.10, blue: 0.06)],
+                  startPoint: .top, endPoint: .bottom)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stop the meeting and save it")
+      }
+    } else {
+      talkRow
+    }
+  }
+
+  private var talkRow: some View {
     HStack(spacing: 0) {
       Link(destination: URL(string: "jarvisglasses://scan-card")!) {
         if live {
