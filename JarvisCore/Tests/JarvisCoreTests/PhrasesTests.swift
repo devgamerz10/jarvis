@@ -28,6 +28,25 @@ private func say(_ outcome: Outcome) -> String {
 }
 
 final class PhrasesTests: XCTestCase {
+    func testLockScreenBriefListsTheDayAndCountsOverdue() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 8))!
+        let items = [
+            Item(kind: .reminder, title: "call the client", due: morning.addingTimeInterval(8 * 3600), createdAt: morning),
+            Item(kind: .meeting, title: "Rao review", due: morning.addingTimeInterval(2 * 3600), createdAt: morning),
+            Item(kind: .reminder, title: "old thing", due: morning.addingTimeInterval(-3600), createdAt: morning),
+            Item(kind: .reminder, title: "tomorrow", due: morning.addingTimeInterval(30 * 3600), createdAt: morning),
+        ]
+        let brief = Phrases.lockScreenBrief(items, now: morning, calendar: calendar) ?? ""
+        XCTAssertTrue(brief.contains("Rao review"))
+        XCTAssertTrue(brief.contains("Call the client"))
+        XCTAssertTrue(brief.hasSuffix("1 overdue."))
+        XCTAssertFalse(brief.contains("Tomorrow"))
+        XCTAssertLessThan(brief.range(of: "Rao review")!.lowerBound, brief.range(of: "Call the client")!.lowerBound)
+        XCTAssertNil(Phrases.lockScreenBrief([], now: morning, calendar: calendar))
+    }
+
     func testSavedReminder() {
         XCTAssertEqual(say(.save(reminder("client call", due: date(18, 16)))),
                        "Reminder set, Friday 4 pm, client call.")

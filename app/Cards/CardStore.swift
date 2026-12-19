@@ -42,22 +42,35 @@ final class CardStore: ObservableObject {
   /// Newest first.
   var newestFirst: [SavedCard] { cards.sorted { $0.scannedAt > $1.scannedAt } }
 
-  func add(_ fields: CardFields, photo: Data?, now: Date = Date()) {
+  func add(_ fields: CardFields, photo: Data?, back: Data? = nil, now: Date = Date()) {
     let card = SavedCard(fields: fields, scannedAt: now)
     if let photo, !photo.isEmpty {
       try? photo.write(to: photoURL(card.id), options: .atomic)
+    }
+    if let back, !back.isEmpty {
+      try? back.write(to: backURL(card.id), options: .atomic)
     }
     commit(cards + [card])
   }
 
   func delete(_ id: UUID) {
     try? FileManager.default.removeItem(at: photoURL(id))
+    try? FileManager.default.removeItem(at: backURL(id))
     commit(cards.filter { $0.id != id })
   }
 
   /// The photo taken of the card, when one was kept.
   func photo(_ id: UUID) -> UIImage? {
     UIImage(contentsOfFile: photoURL(id).path)
+  }
+
+  /// The photo of the card's back, when one was taken.
+  func backPhoto(_ id: UUID) -> UIImage? {
+    UIImage(contentsOfFile: backURL(id).path)
+  }
+
+  private func backURL(_ id: UUID) -> URL {
+    folder.appendingPathComponent(id.uuidString + "-back.jpg")
   }
 
   private func photoURL(_ id: UUID) -> URL {

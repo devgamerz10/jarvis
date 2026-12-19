@@ -99,6 +99,17 @@ final class CardFieldsTests: XCTestCase {
             "204, Silver Plaza, Opp. Bus Station, Ring Road, Surat - 395 002")
     }
 
+    func testTheBackFillsWhatTheFrontLacks() {
+        let front = CardFields(name: "Kiran Shah", company: "Shah Exports", phones: ["98250 12345"], emails: ["kiran@shah.in"])
+        let back = CardFields(
+            name: "Someone Else", title: "Director", phones: ["98250 12345", "0261 234567"],
+            emails: ["KIRAN@shah.in"], address: "Ring Road, Surat 395002")
+        XCTAssertEqual(front.adding(back: back), CardFields(
+            name: "Kiran Shah", company: "Shah Exports", title: "Director",
+            phones: ["98250 12345", "0261 234567"], emails: ["kiran@shah.in"],
+            address: "Ring Road, Surat 395002"))
+    }
+
     func testNoAddressOnACardWithoutOne() {
         let lines = ["Anika Shah", "Purchase Head", "Northlight Textiles", "+91 98200 12345"]
         XCTAssertNil(CardFields.address(in: lines, phones: ["+91 98200 12345"], emails: [], urls: []))

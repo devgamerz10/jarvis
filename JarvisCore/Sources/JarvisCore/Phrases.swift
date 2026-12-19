@@ -129,6 +129,32 @@ public enum Phrases: Sendable {
         return parts.joined(separator: " ")
     }
 
+    /// The morning notification for the day of `now`: what is due that day, earliest
+    /// first, and how much is overdue. Nil when there is nothing to say.
+    public static func lockScreenBrief(_ items: [Item], now: Date, calendar: Calendar) -> String? {
+        var today: [Item] = []
+        var overdue = 0
+        for item in Recurrence.rollForward(items, now: now, calendar: calendar) {
+            guard item.kind != .note, item.doneAt == nil, let due = item.due else { continue }
+            if due < now {
+                overdue += 1
+            } else if calendar.isDate(due, inSameDayAs: now) {
+                today.append(item)
+            }
+        }
+        guard !today.isEmpty || overdue > 0 else { return nil }
+        today.sort { ($0.due ?? now) < ($1.due ?? now) }
+        var parts = today.prefix(4).map { item in
+            "\(clockPhrase(item.due ?? now, calendar: calendar)) \(capitalized(item.title))"
+        }
+        if today.count > 4 { parts.append("and \(today.count - 4) more") }
+        var text = parts.joined(separator: ", ")
+        if overdue > 0 {
+            text += (text.isEmpty ? "" : ". ") + "\(overdue) overdue"
+        }
+        return text + "."
+    }
+
     private static let countWords = [
         "No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"
     ]

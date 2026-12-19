@@ -58,7 +58,10 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     let generation = syncGeneration
 
     let calendar = Calendar.current
-    let plan = AlertPlan.plan(for: items, now: Date(), calendar: calendar)
+    // iOS keeps 64 pending notifications; the morning briefs take the last few places.
+    let briefOn = (UserDefaults.standard.object(forKey: "morningBrief") as? Bool) ?? true
+    let plan = AlertPlan.plan(
+      for: items, now: Date(), calendar: calendar, limit: briefOn ? 64 - Self.briefDays : 64)
     droppedIDs = plan.droppedItemIDs
     dropped = plan.droppedItemIDs.count
 
@@ -82,6 +85,37 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
       let request = UNNotificationRequest(
         identifier: alert.id, content: content, trigger: trigger)
       try? await center.add(request)
+    }
+    if briefOn, generation == syncGeneration {
+      await addBriefs(for: items, calendar: calendar)
+    }
+  }
+
+  private static let briefDays = 4
+  private static let briefHour = 8
+
+  /// One notification at 08:00 on each of the next mornings that has something due.
+  /// The words are fixed when it is scheduled, so they are rewritten on every change.
+  private func addBriefs(for items: [Item], calendar: Calendar) async {
+    let now = Date()
+    let today = calendar.startOfDay(for: now)
+    var added = 0
+    for offset in 0...Self.briefDays where added < Self.briefDays {
+      guard let day = calendar.date(byAdding: .day, value: offset, to: today),
+        let morning = calendar.date(bySettingHour: Self.briefHour, minute: 0, second: 0, of: day),
+        morning > now,
+        let text = Phrases.lockScreenBrief(items, now: morning, calendar: calendar)
+      else { continue }
+      let content = UNMutableNotificationContent()
+      content.title = "Today"
+      content.body = text
+      content.sound = .default
+      let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: morning)
+      let request = UNNotificationRequest(
+        identifier: "brief-\(offset)", content: content,
+        trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
+      try? await UNUserNotificationCenter.current().add(request)
+      added += 1
     }
   }
 

@@ -19,7 +19,7 @@ struct CardsScreen: View {
     .background(Backdrop(layout: .notes))
     .sheet(item: $opened) { card in
       CardDetail(
-        card: card, photo: store.photo(card.id),
+        card: card, photo: store.photo(card.id), back: store.backPhoto(card.id),
         onMakeClient: { onMakeClient(card) },
         onDelete: { store.delete(card.id) })
     }
@@ -133,10 +133,13 @@ private struct CardThumb: View {
 private struct CardDetail: View {
   let card: SavedCard
   let photo: UIImage?
+  let back: UIImage?
   let onMakeClient: () -> String
   let onDelete: () -> Void
 
   @State private var clientLine: String?
+  @State private var contactLine: String?
+  @State private var savingContact = false
   @Environment(\.dismiss) private var dismiss
 
   private var lines: [ClientContactLine] {
@@ -175,6 +178,13 @@ private struct CardDetail: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
             .accessibilityLabel("Photo of the card")
         }
+        if let back {
+          Image(uiImage: back)
+            .resizable()
+            .scaledToFit()
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .accessibilityLabel("Photo of the back of the card")
+        }
         VStack(alignment: .leading, spacing: Theme.Space.x4) {
           Text(card.heading)
             .textRole(.title)
@@ -195,6 +205,25 @@ private struct CardDetail: View {
           }
           .padding(.vertical, Theme.Space.x6)
           .glassPanel()
+        }
+        if let contactLine {
+          Text(contactLine)
+            .textRole(.body)
+            .foregroundStyle(Theme.good)
+        } else {
+          Button {
+            savingContact = true
+            Task {
+              contactLine = await ContactSaver.save(card.fields)
+              savingContact = false
+            }
+          } label: {
+            CaptureButtonLabel(
+              title: "Save to iPhone contacts", symbol: "person.crop.circle.badge.plus", isMain: true,
+              isEnabled: !savingContact)
+          }
+          .buttonStyle(PressStyle())
+          .disabled(savingContact)
         }
         if let clientLine {
           Text(clientLine)

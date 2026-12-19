@@ -9,19 +9,20 @@ import SwiftUI
 import UIKit
 
 struct CaptureScreen: View {
-  let onCard: (_ fields: CardFields, _ photo: Data?) -> Void
+  let onCard: (_ fields: CardFields, _ photo: Data?, _ back: Data?) -> Void
   let onBill: (_ totalPaise: Int, _ merchant: String, _ date: Date, _ isBusiness: Bool) -> Void
   let onPhotoNote: (_ text: String, _ imageData: Data) -> Void
   let onClose: () -> Void
 
   @StateObject private var model: CaptureModel
   @State private var showCamera = false
+  @State private var forBack = false
   @State private var libraryItem: PhotosPickerItem?
 
   /// Save hands the result to the matching closure, then calls `onClose`.
   init(
     mode: CaptureCommand,
-    onCard: @escaping (_ fields: CardFields, _ photo: Data?) -> Void = { _, _ in },
+    onCard: @escaping (_ fields: CardFields, _ photo: Data?, _ back: Data?) -> Void = { _, _, _ in },
     onBill: @escaping (_ totalPaise: Int, _ merchant: String, _ date: Date, _ isBusiness: Bool) -> Void = { _, _, _, _ in },
     onPhotoNote: @escaping (_ text: String, _ imageData: Data) -> Void = { _, _ in },
     onClose: @escaping () -> Void
@@ -63,7 +64,10 @@ struct CaptureScreen: View {
     .fullScreenCover(isPresented: $showCamera) {
       CameraPicker { image in
         showCamera = false
-        if let image { model.use(image) }
+        if let image {
+          if forBack { model.useBack(image) } else { model.use(image) }
+        }
+        forBack = false
       }
       .ignoresSafeArea()
     }
@@ -77,7 +81,18 @@ struct CaptureScreen: View {
   @ViewBuilder
   private var result: some View {
     switch model.mode {
-    case .card: CardPanel(form: $model.card)
+    case .card:
+      CardPanel(form: $model.card)
+      Button {
+        forBack = true
+        showCamera = true
+      } label: {
+        CaptureButtonLabel(
+          title: model.backPhoto == nil ? "Add the back side" : "Back side added. Scan it again",
+          symbol: "rectangle.on.rectangle", isMain: false)
+      }
+      .buttonStyle(PressStyle())
+      .accessibilityHint("Photographs the back of the card and adds what the front did not have.")
     case .bill: BillPanel(form: $model.bill)
     case .photoNote: NotePanel(text: $model.noteText)
     }
@@ -181,7 +196,7 @@ struct CaptureScreen: View {
   private func save() {
     switch model.mode {
     case .card:
-      onCard(model.card.fields, model.photoData())
+      onCard(model.card.fields, model.photoData(), model.backData())
     case .bill:
       guard let paise = model.bill.paise, paise > 0 else { return }
       let merchant = model.bill.merchant.trimmingCharacters(in: .whitespacesAndNewlines)

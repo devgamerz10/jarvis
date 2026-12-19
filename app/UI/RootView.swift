@@ -61,9 +61,9 @@ struct RootView: View {
     .sheet(item: $capture.mode) { mode in
       CaptureScreen(
         mode: mode,
-        onCard: { fields, photo in
+        onCard: { fields, photo, back in
           // Kept as a card, not a client: most cards come from booths and visits.
-          runtime.cards.add(fields, photo: photo)
+          runtime.cards.add(fields, photo: photo, back: back)
           tab = .cards
         },
         onBill: { paise, merchant, date, isBusiness in

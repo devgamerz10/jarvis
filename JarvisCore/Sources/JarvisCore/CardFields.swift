@@ -76,6 +76,22 @@ public struct CardFields: Codable, Equatable, Sendable {
             && address == nil
     }
 
+    /// The card after its back was read too: the front keeps what it has, the back
+    /// fills what is missing, and phones and emails from both sides are kept once each.
+    public func adding(back: CardFields) -> CardFields {
+        var merged = self
+        merged.name = name ?? back.name
+        merged.company = company ?? back.company
+        merged.title = title ?? back.title
+        merged.website = website ?? back.website
+        merged.address = address ?? back.address
+        for phone in back.phones where !merged.phones.contains(phone) { merged.phones.append(phone) }
+        for email in back.emails where !merged.emails.contains(where: { $0.lowercased() == email.lowercased() }) {
+            merged.emails.append(email)
+        }
+        return merged
+    }
+
     private static let titleWords: Set<String> = [
         "director", "manager", "head", "founder", "ceo", "cfo", "coo", "cto", "md", "partner",
         "engineer", "consultant", "advisor", "adviser", "officer", "executive", "president",

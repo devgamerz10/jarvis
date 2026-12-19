@@ -74,6 +74,8 @@ final class CaptureModel: ObservableObject {
   @Published private(set) var photo: UIImage?
   /// True when the photo was read but no text was found in it.
   @Published private(set) var readNothing = false
+  /// The photo of the card's back, once it was added.
+  @Published private(set) var backPhoto: UIImage?
   @Published var card = CardForm()
   @Published var bill = BillForm()
   @Published var noteText = ""
@@ -101,11 +103,37 @@ final class CaptureModel: ObservableObject {
     }
   }
 
+  /// Reads the card's back and adds what the front did not have. What is already
+  /// in the form, typed corrections included, stays.
+  func useBack(_ picked: UIImage) {
+    reading?.cancel()
+    phase = .reading
+    reading = Task { [weak self] in
+      let upright = await Task.detached(priority: .userInitiated) { PhotoPrep.upright(picked) }.value
+      guard !Task.isCancelled, let self else { return }
+      let lines = await TextReader.lines(in: upright, mergingRows: false)
+      guard !Task.isCancelled else { return }
+      let back = await CardSorter.fields(from: lines)
+      guard !Task.isCancelled else { return }
+      self.backPhoto = upright
+      self.card = CardForm(self.card.fields.adding(back: back))
+      self.phase = .ready
+    }
+  }
+
+  /// The back's photo as a JPEG.
+  func backData() -> Data? {
+    guard let backPhoto else { return nil }
+    let data = PhotoPrep.jpeg(backPhoto)
+    return data.isEmpty ? nil : data
+  }
+
   /// Back to no photo, keeping nothing that was read.
   func clear() {
     reading?.cancel()
     reading = nil
     photo = nil
+    backPhoto = nil
     phase = .waiting
     readNothing = false
     card = CardForm()

@@ -9,7 +9,10 @@ import WidgetKit
 
 @main
 struct JarvisLiveBundle: WidgetBundle {
-  var body: some Widget { JarvisLive() }
+  var body: some Widget {
+    JarvisLive()
+    TalkWidget()
+  }
 }
 
 struct JarvisLive: Widget {

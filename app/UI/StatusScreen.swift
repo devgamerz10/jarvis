@@ -12,6 +12,7 @@ struct StatusScreen: View {
 
   @AppStorage("speakBack") private var speakBack = true
   @AppStorage("meetingLead") private var meetingLead = 10
+  @AppStorage("morningBrief") private var morningBrief = true
   @Environment(\.openURL) private var openURL
   @State private var showProbe = false
 
@@ -104,6 +105,12 @@ struct StatusScreen: View {
         Toggle("Speak back what was saved", isOn: $speakBack)
           .labelsHidden()
           .tint(Theme.accent)
+      }
+      SettingRow(title: "Morning brief at 8:00", detail: "The day's reminders on the Lock Screen") {
+        Toggle("Morning brief at 8:00", isOn: $morningBrief)
+          .labelsHidden()
+          .tint(Theme.accent)
+          .onChange(of: morningBrief) { _, _ in AppRuntime.shared.resync() }
       }
       SettingRow(title: "Meeting alert", detail: "Before each meeting") {
         Picker("Meeting alert", selection: $meetingLead) {
