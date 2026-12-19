@@ -35,7 +35,8 @@ struct ClientsScreen: View {
     .sheet(isPresented: $adding) {
       ClientEditor(title: "New client", draft: ClientDraft()) { draft in
         let client = store.add(
-          name: draft.name, company: draft.company, phone: draft.phone, email: draft.email, now: Date())
+          name: draft.name, company: draft.company, phone: draft.phone, email: draft.email,
+          address: draft.address, now: Date())
         opened = client?.id
       }
     }

@@ -50,6 +50,7 @@ public struct CardFields: Codable, Equatable, Sendable {
     public var phones: [String]
     public var emails: [String]
     public var website: String?
+    public var address: String?
 
     public init(
         name: String? = nil,
@@ -57,7 +58,8 @@ public struct CardFields: Codable, Equatable, Sendable {
         title: String? = nil,
         phones: [String] = [],
         emails: [String] = [],
-        website: String? = nil
+        website: String? = nil,
+        address: String? = nil
     ) {
         self.name = name
         self.company = company
@@ -65,11 +67,13 @@ public struct CardFields: Codable, Equatable, Sendable {
         self.phones = phones
         self.emails = emails
         self.website = website
+        self.address = address
     }
 
     /// True when nothing at all was read.
     public var isEmpty: Bool {
         name == nil && company == nil && title == nil && phones.isEmpty && emails.isEmpty && website == nil
+            && address == nil
     }
 
     private static let titleWords: Set<String> = [
@@ -110,7 +114,44 @@ public struct CardFields: Codable, Equatable, Sendable {
             title: title,
             phones: phones,
             emails: emails,
-            website: urls.first)
+            website: urls.first,
+            address: address(in: lines, phones: phones, emails: emails, urls: urls))
+    }
+
+    private static let addressWords: Set<String> = [
+        "road", "rd", "street", "st", "lane", "marg", "nagar", "society", "soc", "colony", "floor",
+        "plot", "block", "sector", "phase", "near", "nr", "opp", "opposite", "behind", "beside",
+        "complex", "tower", "towers", "plaza", "arcade", "chambers", "building", "bldg", "estate",
+        "market", "chowk", "circle", "char", "rasta", "gidc", "park", "shop", "office", "house",
+        "apartment", "apartments", "residency", "village", "taluka", "dist", "district", "highway",
+        "bazaar", "bazar", "mill", "compound", "wing", "gate", "station", "india", "gujarat",
+        "surat", "ahmedabad", "vadodara", "rajkot", "mumbai", "maharashtra", "delhi", "pune",
+    ]
+
+    /// The postal address: every line with an address word or a six-digit pin code that
+    /// is not a phone, email or link, joined top to bottom. Nil when there is none.
+    public static func address(in lines: [String], phones: [String], emails: [String], urls: [String]) -> String? {
+        var parts: [String] = []
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = line.lowercased()
+            if line.isEmpty || lower.contains("@") || lower.contains("www.") || lower.contains("http") { continue }
+            if urls.contains(where: { !$0.isEmpty && lower.contains($0.lowercased()) }) { continue }
+            let lineDigits = digits(line)
+            if phones.contains(where: { digits($0).count >= 5 && lineDigits.contains(digits($0)) }) { continue }
+            // A longer run of digits is a phone number the detector missed.
+            if lineDigits.count >= 10 { continue }
+            let lineWords = words(line)
+            let hasWord = lineWords.contains { addressWords.contains($0) }
+            let hasPin = lineWords.contains { $0.count == 6 && $0.allSatisfy { $0.isASCII && $0.isNumber } }
+                || zip(lineWords, lineWords.dropFirst()).contains { pair in
+                    pair.0.count == 3 && pair.1.count == 3 && (pair.0 + pair.1).allSatisfy { $0.isASCII && $0.isNumber }
+                }
+            // An address word alone is not enough ("Print House"): it needs a number or a comma too.
+            guard hasPin || (hasWord && (!lineDigits.isEmpty || line.contains(","))) else { continue }
+            parts.append(line.trimmingCharacters(in: CharacterSet(charactersIn: ", ")))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     /// The recognised line that `answer` names, or nil when the answer is not

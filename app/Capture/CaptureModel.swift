@@ -14,6 +14,7 @@ struct CardForm: Equatable {
   var phone = ""
   var email = ""
   var website = ""
+  var address = ""
 
   init() {}
 
@@ -24,6 +25,7 @@ struct CardForm: Equatable {
     phone = fields.phones.joined(separator: ", ")
     email = fields.emails.joined(separator: ", ")
     website = fields.website ?? ""
+    address = fields.address ?? ""
   }
 
   var fields: CardFields {
@@ -33,7 +35,8 @@ struct CardForm: Equatable {
       title: Self.optional(title),
       phones: Self.list(phone),
       emails: Self.list(email),
-      website: Self.optional(website))
+      website: Self.optional(website),
+      address: Self.optional(address))
   }
 
   private static func optional(_ text: String) -> String? {

@@ -64,7 +64,8 @@ struct RootView: View {
         onCard: { fields in
           _ = runtime.clients.addFromCard(
             name: fields.name, company: fields.company,
-            phone: fields.phones.first, email: fields.emails.first)
+            phone: fields.phones.first, email: fields.emails.first,
+            address: fields.address)
         },
         onBill: { paise, merchant, date, isBusiness in
           runtime.money.addFromBill(totalPaise: paise, merchant: merchant, date: date, isBusiness: isBusiness)

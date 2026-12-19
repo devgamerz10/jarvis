@@ -3,7 +3,7 @@
 import JarvisCore
 import SwiftUI
 
-/// A business card: name, company, role, phone, email, website.
+/// A business card: name, company, role, phone, email, website, address.
 struct CardPanel: View {
   @Binding var form: CardForm
 
@@ -31,6 +31,10 @@ struct CardPanel: View {
       CaptureDivider()
       CaptureRow(label: "Website") {
         CaptureTextField(label: "Website", text: $form.website, keyboard: .URL, content: .URL, capitalization: .never)
+      }
+      CaptureDivider()
+      CaptureRow(label: "Address") {
+        CaptureTextField(label: "Address", text: $form.address, content: .fullStreetAddress, capitalization: .words)
       }
     }
     .padding(.vertical, Theme.Space.x6)

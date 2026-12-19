@@ -52,6 +52,7 @@ struct ClientBriefScreen: View {
           changed.company = draft.company
           changed.phone = draft.phone
           changed.email = draft.email
+          changed.address = draft.address
           store.update(changed)
         }
       }

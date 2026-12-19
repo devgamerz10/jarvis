@@ -1,4 +1,4 @@
-// Add or edit a client by hand: name, company, phone and email with the
+// Add or edit a client by hand: name, company, phone, email and address with the
 // system fields and keyboards. Opens as a sheet from Clients and the brief.
 
 import JarvisCore
@@ -10,6 +10,7 @@ struct ClientDraft {
   var company = ""
   var phone = ""
   var email = ""
+  var address = ""
 
   init() {}
 
@@ -18,6 +19,7 @@ struct ClientDraft {
     company = client.company ?? ""
     phone = client.phone ?? ""
     email = client.email ?? ""
+    address = client.address ?? ""
   }
 
   var trimmedName: String {
@@ -60,6 +62,11 @@ struct ClientEditor: View {
             .keyboardType(.emailAddress)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+        }
+        Section("Address") {
+          TextField("Address", text: $draft.address, axis: .vertical)
+            .textContentType(.fullStreetAddress)
+            .textInputAutocapitalization(.words)
         }
       }
       .scrollContentBackground(.hidden)

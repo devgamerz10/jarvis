@@ -36,7 +36,7 @@ struct ClientContactLine: Identifiable {
   let id: String
   let icon: String
   let value: String
-  let action: String      // "Call", "Write"
+  let action: String      // "Call", "Write", "Map"
   let url: URL?
 
   static func lines(for client: Client) -> [ClientContactLine] {
@@ -53,11 +53,17 @@ struct ClientContactLine: Identifiable {
         id: "email", icon: "envelope.fill", value: address, action: "Write",
         url: URL(string: "mailto:" + address)))
     }
+    if let place = client.address {
+      var maps = URLComponents(string: "https://maps.apple.com/")
+      maps?.queryItems = [URLQueryItem(name: "q", value: place)]
+      lines.append(ClientContactLine(
+        id: "address", icon: "mappin.and.ellipse", value: place, action: "Map", url: maps?.url))
+    }
     return lines
   }
 }
 
-/// A phone number or email address; tapping it calls or opens Mail.
+/// A phone number, email or address; tapping it calls, opens Mail or opens Maps.
 struct ClientContactRow: View {
   let line: ClientContactLine
 
@@ -82,7 +88,7 @@ struct ClientContactRow: View {
       Text(line.value)
         .textRole(.rowTitle)
         .foregroundStyle(Theme.text)
-        .lineLimit(1)
+        .lineLimit(line.id == "address" ? 3 : 1)
         .truncationMode(.middle)
       Spacer(minLength: Theme.Space.x8)
       if line.url != nil {

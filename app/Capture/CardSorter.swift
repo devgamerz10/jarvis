@@ -35,6 +35,7 @@ enum CardSorter {
       !found.phones.contains { line.contains($0) }
         && !found.emails.contains { line.localizedCaseInsensitiveContains($0) }
         && !found.urls.contains { line.localizedCaseInsensitiveContains($0) }
+        && !(ruled.address?.contains(line.trimmingCharacters(in: CharacterSet(charactersIn: ", "))) ?? false)
     }
     guard !offered.isEmpty else { return ruled }
 
@@ -76,7 +77,8 @@ enum CardSorter {
       title: title ?? fallback(ruled.title),
       phones: found.phones,
       emails: found.emails,
-      website: found.urls.first)
+      website: found.urls.first,
+      address: ruled.address)
   }
 }
 

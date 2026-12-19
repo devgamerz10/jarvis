@@ -80,7 +80,28 @@ final class CardFieldsTests: XCTestCase {
             title: "Purchase Head",
             phones: ["+91 98200 12345"],
             emails: ["anika@northlight.in"],
-            website: "www.northlight.in"))
+            website: "www.northlight.in",
+            address: "12 Mill Road, Lower Parel, Mumbai 400013"))
+    }
+
+    func testAddressJoinsItsLinesAndSkipsPhonesAndTheCompany() {
+        let lines = [
+            "Shah Estate Agency Pvt Ltd",
+            "Kiran Shah",
+            "Mob: 98250 12345",
+            "0261 2345678 / 2345679",
+            "204, Silver Plaza, Opp. Bus Station,",
+            "Ring Road, Surat - 395 002",
+            "kiran@shah.in",
+        ]
+        XCTAssertEqual(
+            CardFields.address(in: lines, phones: ["98250 12345"], emails: ["kiran@shah.in"], urls: []),
+            "204, Silver Plaza, Opp. Bus Station, Ring Road, Surat - 395 002")
+    }
+
+    func testNoAddressOnACardWithoutOne() {
+        let lines = ["Anika Shah", "Purchase Head", "Northlight Textiles", "+91 98200 12345"]
+        XCTAssertNil(CardFields.address(in: lines, phones: ["+91 98200 12345"], emails: [], urls: []))
     }
 
     func testFromLinesTitleThatNamesACompany() {

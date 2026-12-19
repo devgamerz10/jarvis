@@ -8,6 +8,8 @@ public struct Client: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var company: String?
     public var phone: String?
     public var email: String?
+    /// Absent in files written before addresses were kept; decodes as nil.
+    public var address: String?
     public var createdAt: Date
 
     public init(
@@ -16,6 +18,7 @@ public struct Client: Codable, Equatable, Hashable, Identifiable, Sendable {
         company: String? = nil,
         phone: String? = nil,
         email: String? = nil,
+        address: String? = nil,
         createdAt: Date
     ) {
         self.id = id
@@ -23,6 +26,7 @@ public struct Client: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.company = company
         self.phone = phone
         self.email = email
+        self.address = address
         self.createdAt = createdAt
     }
 }

@@ -82,23 +82,25 @@ final class ClientStore: ObservableObject {
 
   /// Adds a client typed in by hand.
   @discardableResult
-  func add(name: String, company: String?, phone: String?, email: String?, now: Date) -> Client? {
+  func add(name: String, company: String?, phone: String?, email: String?, address: String? = nil, now: Date) -> Client? {
     guard let cleanName = Self.clean(name) else { return nil }
     return insert(Client(
       name: cleanName,
       company: Self.clean(company),
       phone: Self.clean(phone),
       email: Self.clean(email),
+      address: Self.clean(address),
       createdAt: now))
   }
 
   /// For the card scanner. When the card is for someone already saved, fills in
   /// the details that client is missing instead of making a second one.
   @discardableResult
-  func addFromCard(name: String?, company: String?, phone: String?, email: String?) -> Client {
+  func addFromCard(name: String?, company: String?, phone: String?, email: String?, address: String? = nil) -> Client {
     let cardCompany = Self.clean(company)
     let cardPhone = Self.clean(phone)
     let cardEmail = Self.clean(email)
+    let cardAddress = Self.clean(address)
     let cardName = Self.clean(name) ?? cardCompany ?? "New client"
 
     if let index = clients.firstIndex(where: { Self.sameName(cardName, $0) }) {
@@ -106,12 +108,14 @@ final class ClientStore: ObservableObject {
       if client.company == nil { client.company = cardCompany }
       if client.phone == nil { client.phone = cardPhone }
       if client.email == nil { client.email = cardEmail }
+      if client.address == nil { client.address = cardAddress }
       clients[index] = client
       clientFile.save(clients)
       return client
     }
     return insert(Client(
-      name: cardName, company: cardCompany, phone: cardPhone, email: cardEmail, createdAt: Date()))
+      name: cardName, company: cardCompany, phone: cardPhone, email: cardEmail, address: cardAddress,
+      createdAt: Date()))
   }
 
   func update(_ client: Client) {
@@ -121,6 +125,7 @@ final class ClientStore: ObservableObject {
     cleaned.company = Self.clean(client.company)
     cleaned.phone = Self.clean(client.phone)
     cleaned.email = Self.clean(client.email)
+    cleaned.address = Self.clean(client.address)
     clients[index] = cleaned
     clientFile.save(clients)
   }
