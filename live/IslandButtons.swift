@@ -1,5 +1,5 @@
-// The row of buttons under the mascot: scan a card, a wide Done, the microphone
-// and a red cancel. Only Done carries a word; the others are round symbols.
+// The row of round buttons under the mascot: scan a card, start a meeting recap,
+// a blue Done, the microphone and a red cancel.
 
 import AppIntents
 import SwiftUI
@@ -15,6 +15,14 @@ struct DoneSpeakingIntent: LiveActivityIntent {
 struct ToggleMicIntent: LiveActivityIntent {
   static let title: LocalizedStringResource = "Microphone on or off"
   static let isDiscoverable = false
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  func perform() async throws -> some IntentResult { .result() }
+}
+
+struct StartRecapIntent: AudioRecordingIntent, LiveActivityIntent {
+  static let title: LocalizedStringResource = "Start a meeting recap"
+  static let isDiscoverable = false
+  static let supportedModes: IntentModes = .background
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
   func perform() async throws -> some IntentResult { .result() }
 }
@@ -37,7 +45,7 @@ struct IslandButtons: View {
   static let height: CGFloat = 40
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: 0) {
       Link(destination: URL(string: "jarvisglasses://scan-card")!) {
         if live {
           round("viewfinder", filled: false)
@@ -48,11 +56,29 @@ struct IslandButtons: View {
       .accessibilityLabel("Scan a business card")
       .accessibilityHint("Opens Jarvis on the camera.")
       if live {
+        Spacer(minLength: 6)
+        Button(intent: StartRecapIntent()) {
+          round("person.2.wave.2.fill", filled: false)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Start a meeting recap")
         if listening {
+          Spacer(minLength: 6)
           Button(intent: DoneSpeakingIntent()) {
-            pill("Done", symbol: "checkmark", strong: true)
+            Image(systemName: "checkmark")
+              .font(.system(size: 18, weight: .bold))
+              .foregroundStyle(.white)
+              .frame(width: Self.height, height: Self.height)
+              .background(
+                Circle().fill(
+                  LinearGradient(
+                    colors: [Color(red: 64 / 255, green: 156 / 255, blue: 1), Color(red: 10 / 255, green: 100 / 255, blue: 230 / 255)],
+                    startPoint: .top, endPoint: .bottom)))
+              .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
           }
           .buttonStyle(.plain)
+          .accessibilityLabel("Done speaking")
+          Spacer(minLength: 6)
           Button(intent: ToggleMicIntent()) {
             round(muted ? "mic.slash.fill" : "mic.fill", filled: muted)
               .contentTransition(.symbolEffect(.replace))
@@ -60,6 +86,7 @@ struct IslandButtons: View {
           .buttonStyle(.plain)
           .accessibilityLabel(muted ? "Turn the microphone on" : "Turn the microphone off")
         }
+        Spacer(minLength: 6)
         Button(intent: CancelTalkIntent()) {
           Image(systemName: "xmark")
             .font(.system(size: 16, weight: .bold))

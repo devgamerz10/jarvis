@@ -3,6 +3,7 @@
 // (live/IslandButtons.swift).
 
 import AppIntents
+import JarvisCore
 
 /// "Done": Jarvis stops listening and works with what it has heard.
 struct DoneSpeakingIntent: LiveActivityIntent {
@@ -24,6 +25,29 @@ struct ToggleMicIntent: LiveActivityIntent {
 
   func perform() async throws -> some IntentResult {
     await MainActor.run { AppRuntime.shared.listener.toggleMic() }
+    return .result()
+  }
+}
+
+/// The meeting button: stops listening for a command and starts recording a meeting recap.
+struct StartRecapIntent: AudioRecordingIntent, LiveActivityIntent {
+  static let title: LocalizedStringResource = "Start a meeting recap"
+  static let isDiscoverable = false
+  static let supportedModes: IntentModes = .background
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+  func perform() async throws -> some IntentResult {
+    let runtime = await MainActor.run { AppRuntime.shared }
+    await MainActor.run {
+      runtime.island.note = LiveState(stage: .thinking, label: "Starting the meeting")
+      runtime.conversation.cancel()
+    }
+    let sentence = await runtime.recaps.start(title: nil)
+    await MainActor.run {
+      runtime.island.note = runtime.recaps.isRecording
+        ? LiveState(stage: .done, label: "Meeting recording", text: "Say \u{201C}stop meeting\u{201D} when it ends.")
+        : LiveState(stage: .trouble, label: "Not started", text: sentence)
+    }
     return .result()
   }
 }

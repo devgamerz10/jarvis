@@ -45,6 +45,10 @@ final class Island {
     }
   }
 
+  /// A message to show after the conversation was stopped by an island button
+  /// (starting a meeting recap). Replaced once with the outcome, then cleared.
+  var note: LiveState?
+
   private func follow(_ activity: Activity<JarvisActivity>, from first: LiveState) async {
     var sent = first
     repeat {
@@ -59,6 +63,21 @@ final class Island {
         }
         tick += 1
         try? await Task.sleep(nanoseconds: Self.step)
+      }
+      if let pending = note {
+        await send(pending, to: activity, opening: false)
+        // Wait up to ten seconds for the outcome, then show it for the usual time.
+        for _ in 0..<40 where note == pending {
+          try? await Task.sleep(nanoseconds: Self.step)
+        }
+        if let outcome = note, outcome != pending {
+          await send(outcome, to: activity, opening: true)
+          for _ in 0..<Self.holdSteps {
+            try? await Task.sleep(nanoseconds: Self.step)
+          }
+        }
+        note = nil
+        break
       }
       // Cancelled: nothing to show.
       guard conversation.mood != .calm else { break }
