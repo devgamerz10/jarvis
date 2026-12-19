@@ -129,6 +129,56 @@ public enum Phrases: Sendable {
         return parts.joined(separator: " ")
     }
 
+    /// The brief as it is spoken from the Today screen: a greeting for the time of day,
+    /// then the day in short sentences, so the voice has places to pause.
+    public static func spokenBrief(_ items: [Item], now: Date, calendar: Calendar) -> String {
+        var today: [Item] = []
+        var overdue = 0
+        for item in Recurrence.rollForward(items, now: now, calendar: calendar) {
+            guard item.kind != .note, item.doneAt == nil, let due = item.due else { continue }
+            if due < now {
+                overdue += 1
+            } else if calendar.isDate(due, inSameDayAs: now) {
+                today.append(item)
+            }
+        }
+        today.sort { ($0.due ?? now) < ($1.due ?? now) }
+        let meetings = today.filter { $0.kind == .meeting }
+        let reminders = today.filter { $0.kind == .reminder }
+
+        let hour = calendar.component(.hour, from: now)
+        var parts = [hour < 12 ? "Good morning." : (hour < 17 ? "Good afternoon." : "Good evening.")]
+        if today.isEmpty && overdue == 0 {
+            parts.append("Your day is clear.")
+            parts.append("Nothing is due.")
+            return parts.joined(separator: " ")
+        }
+        parts.append(today.isEmpty ? "Nothing more is due today." : "Here is your day.")
+
+        func word(_ count: Int) -> String {
+            countWords.indices.contains(count) ? countWords[count].lowercased() : "\(count)"
+        }
+        if !meetings.isEmpty {
+            parts.append("You have \(word(meetings.count)) meeting\(meetings.count == 1 ? "" : "s").")
+            if let first = meetings.first, let due = first.due {
+                let lead = meetings.count == 1 ? "It is" : "The first is"
+                parts.append("\(lead) \(first.title), at \(clockPhrase(due, calendar: calendar)).")
+            }
+        }
+        if !reminders.isEmpty {
+            let also = meetings.isEmpty ? "You have" : "And"
+            parts.append("\(also) \(word(reminders.count)) reminder\(reminders.count == 1 ? "" : "s").")
+            for (index, item) in reminders.prefix(3).enumerated() {
+                let lead = index == 0 ? "First" : (index == 1 ? "Then" : "After that")
+                parts.append("\(lead), \(item.title), at \(clockPhrase(item.due ?? now, calendar: calendar)).")
+            }
+        }
+        if overdue > 0 {
+            parts.append(overdue == 1 ? "One thing is overdue." : "\(capitalized(word(overdue))) things are overdue.")
+        }
+        return parts.joined(separator: " ")
+    }
+
     /// The morning notification for the day of `now`: what is due that day, earliest
     /// first, and how much is overdue. Nil when there is nothing to say.
     public static func lockScreenBrief(_ items: [Item], now: Date, calendar: Calendar) -> String? {

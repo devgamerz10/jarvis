@@ -28,6 +28,23 @@ private func say(_ outcome: Outcome) -> String {
 }
 
 final class PhrasesTests: XCTestCase {
+    func testSpokenBriefGreetsAndSpeaksInShortSentences() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 8))!
+        let items = [
+            Item(kind: .reminder, title: "call the client", due: morning.addingTimeInterval(8 * 3600), createdAt: morning),
+            Item(kind: .meeting, title: "Rao review", due: morning.addingTimeInterval(2 * 3600), createdAt: morning),
+            Item(kind: .reminder, title: "old thing", due: morning.addingTimeInterval(-3600), createdAt: morning),
+        ]
+        let brief = Phrases.spokenBrief(items, now: morning, calendar: calendar)
+        XCTAssertTrue(brief.hasPrefix("Good morning. Here is your day. You have one meeting. It is Rao review, at "))
+        XCTAssertTrue(brief.contains("And one reminder. First, call the client, at "))
+        XCTAssertTrue(brief.hasSuffix("One thing is overdue."))
+        let evening = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 19))!
+        XCTAssertEqual(Phrases.spokenBrief([], now: evening, calendar: calendar), "Good evening. Your day is clear. Nothing is due.")
+    }
+
     func testLockScreenBriefListsTheDayAndCountsOverdue() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!

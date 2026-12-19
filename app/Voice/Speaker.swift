@@ -40,22 +40,55 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
       _ = try? VoiceSession.open()
     }
 
-    let utterance = AVSpeechUtterance(string: words)
-    utterance.voice = Self.voice
-    let id = ObjectIdentifier(utterance)
+    // One utterance a sentence, with a short rest after each, a slightly slower pace
+    // and a touch more warmth at the start: spoken in one run it sounds like a machine.
+    let sentences = Self.sentences(in: words)
+    let utterances = sentences.enumerated().map { index, sentence -> AVSpeechUtterance in
+      let utterance = AVSpeechUtterance(string: sentence)
+      utterance.voice = Self.voice
+      utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.94
+      utterance.pitchMultiplier = index == 0 && sentences.count > 1 ? 1.06 : 1.0
+      utterance.postUtteranceDelay = index == sentences.count - 1 ? 0 : (index == 0 ? 0.45 : 0.3)
+      return utterance
+    }
+    guard let last = utterances.last else { return }
+    let id = ObjectIdentifier(last)
     // Normal speech is about 15 characters a second; this is a generous ceiling.
-    let limit = 4 + Double(words.count) * 0.1
+    let limit = 4 + Double(words.count) * 0.12 + Double(utterances.count) * 0.5
 
     await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
       waiting = cont
       speaking = id
-      synthesizer.speak(utterance)
+      for utterance in utterances { synthesizer.speak(utterance) }
       timeout = Task { [weak self] in
         try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
         guard !Task.isCancelled else { return }
         self?.done(id)
       }
     }
+  }
+
+  /// The text cut at full stops, question marks and exclamation marks. A stop inside
+  /// a number or an abbreviation ("4.30", "Dr. Rao") does not cut.
+  static func sentences(in text: String) -> [String] {
+    var result: [String] = []
+    var current = ""
+    let characters = Array(text)
+    for (index, character) in characters.enumerated() {
+      current.append(character)
+      guard ".!?".contains(character) else { continue }
+      let next = index + 1 < characters.count ? characters[index + 1] : " "
+      let afterNext = index + 2 < characters.count ? characters[index + 2] : "A"
+      let lastWord = current.dropLast().split(separator: " ").last.map(String.init) ?? ""
+      let short = ["dr", "mr", "mrs", "ms", "st", "no", "vs", "rs"].contains(lastWord.lowercased())
+      if next == " ", afterNext.isUppercase || afterNext.isNumber, !short {
+        result.append(current.trimmingCharacters(in: .whitespaces))
+        current = ""
+      }
+    }
+    let rest = current.trimmingCharacters(in: .whitespaces)
+    if !rest.isEmpty { result.append(rest) }
+    return result
   }
 
   /// Stops speaking at once and releases whoever is waiting in `say`.

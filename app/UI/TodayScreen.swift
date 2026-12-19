@@ -206,7 +206,7 @@ struct TodayScreen: View {
   /// Speaks the brief and then releases the audio session; ignored while a
   /// conversation is running.
   private func brief(_ now: Date) {
-    let text = Phrases.morningBrief(store.items, now: now, calendar: .current)
+    let text = Phrases.spokenBrief(store.items, now: now, calendar: .current)
     conversation.speakBrief(text)
   }
 }
