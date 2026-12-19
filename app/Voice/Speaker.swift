@@ -15,15 +15,33 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     synthesizer.delegate = self
   }
 
+  /// True while a sentence is being spoken aloud.
+  var isBusy: Bool { speaking != nil }
+
+  /// The best English voice on this iPhone: a downloaded premium or enhanced voice
+  /// when there is one, the built-in voice otherwise.
+  static let voice: AVSpeechSynthesisVoice? = {
+    let english = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-US" || $0.language == "en-IN" }
+    let best = english.max { $0.quality.rawValue < $1.quality.rawValue }
+    if let best, best.quality != .default { return best }
+    return AVSpeechSynthesisVoice(language: "en-US")
+  }()
+
   /// Returns when the sentence has been spoken, was stopped, or took far too long.
-  func say(_ text: String) async {
+  /// `playbackOnly` is for speech outside a conversation: the microphone stays shut,
+  /// so the glasses play it as clear music-quality sound, not as a phone call.
+  func say(_ text: String, playbackOnly: Bool = false) async {
     let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !words.isEmpty else { return }
     stop()
-    _ = try? VoiceSession.open()
+    if playbackOnly {
+      VoiceSession.openForSpeech()
+    } else {
+      _ = try? VoiceSession.open()
+    }
 
     let utterance = AVSpeechUtterance(string: words)
-    utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+    utterance.voice = Self.voice
     let id = ObjectIdentifier(utterance)
     // Normal speech is about 15 characters a second; this is a generous ceiling.
     let limit = 4 + Double(words.count) * 0.1

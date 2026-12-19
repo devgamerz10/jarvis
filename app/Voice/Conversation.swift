@@ -120,7 +120,8 @@ final class Conversation: ObservableObject {
     guard phase == .idle, flow == nil else { return }
     Task { [weak self] in
       guard let self = self else { return }
-      await self.speaker.say(text)
+      // A recap that is recording keeps the microphone; otherwise speak with it shut.
+      await self.speaker.say(text, playbackOnly: !self.keepSession())
       // A conversation that started meanwhile owns the session now.
       if self.phase == .idle && self.flow == nil {
         releaseSession()

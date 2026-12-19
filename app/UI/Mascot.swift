@@ -67,14 +67,23 @@ struct MascotLine: View {
   let mood: MascotMood
   let text: String
 
+  @State private var arrived = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   var body: some View {
     HStack(spacing: Theme.Space.x12) {
       MascotView(mood: mood)
+        .scaleEffect(arrived || reduceMotion ? 1 : 0.6)
+        .onAppear {
+          withAnimation(Theme.Motion.pop(Theme.Motion.page).delay(0.1)) { arrived = true }
+        }
       Text(text)
         .textRole(.line)
         .foregroundStyle(Theme.text)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentTransition(.opacity)
+        .animation(Theme.Motion.easeOut(Theme.Motion.move), value: text)
     }
     .padding(.vertical, Theme.Space.x6)
     .padding(.leading, Theme.Space.x6)

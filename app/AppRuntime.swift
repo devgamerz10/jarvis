@@ -81,7 +81,8 @@ final class AppRuntime {
       forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
     ) { [weak self] _ in
       Task { @MainActor in
-        guard let self, self.conversation.phase == .idle else { return }
+        // Touching the audio session while Jarvis speaks makes the voice break up.
+        guard let self, self.conversation.phase == .idle, !self.speaker.isBusy else { return }
         self.listener.refreshRoute()
       }
     }
@@ -141,7 +142,7 @@ final class AppRuntime {
   /// missing spoken sounds and replaces the notifications again to use them.
   /// Called at launch, after every change, and when the app comes forward.
   func resync() {
-    if conversation.phase == .idle { listener.refreshRoute() }
+    if conversation.phase == .idle && !speaker.isBusy { listener.refreshRoute() }
     store.rollForward(now: Date())
     syncTask?.cancel()
     syncTask = Task { [store, notifier, speaker] in
@@ -155,6 +156,11 @@ final class AppRuntime {
       for alert in planned.alerts {
         if Task.isCancelled { return }
         if speaker.alertFile(for: alert) != nil { continue }
+        // Writing a sound file while a sentence plays makes the voice stutter.
+        while speaker.isBusy {
+          try? await Task.sleep(nanoseconds: 400_000_000)
+          if Task.isCancelled { return }
+        }
         // A file that cannot be written within its timeout keeps the default sound;
         // stop here rather than wait on every other one.
         guard await speaker.prepareAlertFile(for: alert) != nil else { break }

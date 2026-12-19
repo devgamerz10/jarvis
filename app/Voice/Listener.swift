@@ -44,6 +44,13 @@ enum VoiceSession {
     return (input?.portName ?? "no input", input?.portType == .bluetoothHFP)
   }
 
+  /// For speaking with the microphone shut (the brief buttons).
+  static func openForSpeech() {
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: .spokenAudio, options: [])
+    try? session.setActive(true)
+  }
+
   static func close() {
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
