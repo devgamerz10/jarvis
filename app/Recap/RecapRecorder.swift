@@ -34,8 +34,10 @@ final class RecapRecorder: ObservableObject {
   func start() async throws {
     guard !isRecording else { return }
     guard await VoiceSession.permissionsGranted() else { throw ListenerError.notAllowed }
-    guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
-      recognizer.supportsOnDeviceRecognition
+    // Indian English first, when this iPhone has it on the device: it hears Indian
+    // names and accents better. American English otherwise.
+    let choices = ["en-IN", "en-US"].compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
+    guard let recognizer = choices.first(where: { $0.supportsOnDeviceRecognition })
     else { throw ListenerError.noRecognizer }
 
     let run = RecapRun()

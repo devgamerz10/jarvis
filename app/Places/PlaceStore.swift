@@ -28,10 +28,14 @@ final class PlaceStore: NSObject, ObservableObject, CLLocationManagerDelegate {
   private let reminderFile = JSONFile<PlaceReminder>(name: "place-reminders")
   private let manager = CLLocationManager()
   private var fixWaiters: [CheckedContinuation<Spot?, Never>] = []
+  private var fixRound = 0
   private var permissionWaiters: [CheckedContinuation<Void, Never>] = []
 
-  struct Spot: Equatable {
+  struct Spot: Equatable, Identifiable {
+    let id = UUID()
     var name: String?
+    /// The address under the name, when Apple Maps gives one.
+    var detail: String?
     var latitude: Double
     var longitude: Double
   }
@@ -182,9 +186,31 @@ final class PlaceStore: NSObject, ObservableObject, CLLocationManagerDelegate {
   func here() async -> Spot? {
     await askPermission()
     guard allowed else { return nil }
+    fixRound += 1
+    let round = fixRound
+    // iOS can take a long time indoors: give up after ten seconds instead of hanging.
+    Task { [weak self] in
+      try? await Task.sleep(nanoseconds: 10_000_000_000)
+      guard let self, self.fixRound == round else { return }
+      self.deliver(nil)
+    }
     return await withCheckedContinuation { waiter in
       fixWaiters.append(waiter)
       manager.requestLocation()
+    }
+  }
+
+  /// Up to six places Apple Maps finds for the words, nearest matches first.
+  func searchAll(_ words: String) async -> [Spot] {
+    let request = MKLocalSearch.Request()
+    request.naturalLanguageQuery = words
+    guard let items = try? await MKLocalSearch(request: request).start().mapItems else { return [] }
+    return items.prefix(6).compactMap { item in
+      let found: CLLocation? = item.location
+      guard let found else { return nil }
+      return Spot(
+        name: item.name, detail: item.placemark.title,
+        latitude: found.coordinate.latitude, longitude: found.coordinate.longitude)
     }
   }
 
@@ -206,6 +232,7 @@ final class PlaceStore: NSObject, ObservableObject, CLLocationManagerDelegate {
   }
 
   private func deliver(_ spot: Spot?) {
+    fixRound += 1
     let waiters = fixWaiters
     fixWaiters = []
     for waiter in waiters { waiter.resume(returning: spot) }

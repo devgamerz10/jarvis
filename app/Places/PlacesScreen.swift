@@ -133,11 +133,14 @@ private struct PlaceAdder: View {
   @State private var name = ""
   @State private var words = ""
   @State private var spot: PlaceStore.Spot?
-  @State private var status = "Choose where it is."
+  @State private var found: [PlaceStore.Spot] = []
+  @State private var status = ""
   @State private var busy = false
+  @FocusState private var searching: Bool
   @Environment(\.dismiss) private var dismiss
 
   private var cleanName: String { PlaceRules.clean(name) }
+  private var cleanWords: String { words.trimmingCharacters(in: .whitespaces) }
 
   var body: some View {
     NavigationStack {
@@ -145,22 +148,69 @@ private struct PlaceAdder: View {
         Section("Name") {
           TextField("Factory, home, Rao's office", text: $name)
         }
-        Section("Where it is") {
-          Button("Use where I am now") {
-            find { await store.here() }
+        Section {
+          Button {
+            useHere()
+          } label: {
+            Label("Use where I am now", systemImage: "location.fill")
           }
-          TextField("Or search: a name or an address", text: $words)
-            .submitLabel(.search)
-            .onSubmit { find { await store.search(words) } }
-          Button("Search") {
-            find { await store.search(words) }
+          .disabled(busy)
+        } header: {
+          Text("Where it is")
+        }
+        Section {
+          HStack(spacing: Theme.Space.x8) {
+            Image(systemName: "magnifyingglass")
+              .foregroundStyle(Theme.muted)
+            TextField("A name or an address", text: $words)
+              .focused($searching)
+              .submitLabel(.search)
+              .autocorrectionDisabled()
+              .onSubmit { search() }
+            if !cleanWords.isEmpty {
+              Button("Search") { search() }
+                .buttonStyle(.borderless)
+                .disabled(busy)
+            }
           }
-          .disabled(words.trimmingCharacters(in: .whitespaces).isEmpty)
-          Text(status)
-            .foregroundStyle(spot == nil ? Theme.muted : Theme.good)
+          ForEach(found) { place in
+            Button {
+              spot = place
+              searching = false
+              status = ""
+            } label: {
+              HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(place.name ?? "Place")
+                    .foregroundStyle(Theme.text)
+                  if let detail = place.detail {
+                    Text(detail)
+                      .textRole(.meta)
+                      .foregroundStyle(Theme.muted)
+                      .lineLimit(2)
+                  }
+                }
+                Spacer(minLength: Theme.Space.x8)
+                if spot == place {
+                  Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Theme.good)
+                }
+              }
+            }
+          }
+        } header: {
+          Text("Or search for it")
+        } footer: {
+          if busy {
+            Label("Looking\u{2026}", systemImage: "hourglass")
+          } else if let spot {
+            Label(spot.name.map { "Chosen: \($0)" } ?? "Chosen: where you are now", systemImage: "checkmark.circle.fill")
+              .foregroundStyle(Theme.good)
+          } else if !status.isEmpty {
+            Text(status)
+          }
         }
       }
-      .disabled(busy)
       .scrollContentBackground(.hidden)
       .background(Theme.ground)
       .navigationTitle("Add a place")
@@ -183,17 +233,32 @@ private struct PlaceAdder: View {
     .preferredColorScheme(.dark)
   }
 
-  private func find(_ look: @escaping () async -> PlaceStore.Spot?) {
+  private func useHere() {
     busy = true
-    status = "Looking."
+    status = ""
     Task {
-      spot = await look()
-      if let spot {
-        status = spot.name.map { "Found: \($0)." } ?? "Got where you are now."
-      } else {
-        status = "Could not find it. Check that Location is allowed for Jarvis."
-      }
+      let here = await store.here()
       busy = false
+      if let here {
+        spot = here
+        found = []
+      } else {
+        status = store.allowed
+          ? "Could not get your location. Try near a window, or search for the place."
+          : "Location is switched off for Jarvis. Allow it in Settings > Jarvis > Location."
+      }
+    }
+  }
+
+  private func search() {
+    guard !cleanWords.isEmpty else { return }
+    busy = true
+    status = ""
+    Task {
+      let results = await store.searchAll(cleanWords)
+      busy = false
+      found = results
+      if results.isEmpty { status = "Nothing found. Try the area or city name too. Search needs the internet." }
     }
   }
 }

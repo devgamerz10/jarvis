@@ -42,6 +42,9 @@ struct StartRecapIntent: AudioRecordingIntent, LiveActivityIntent {
       runtime.island.note = LiveState(stage: .thinking, label: "Starting the meeting")
       runtime.conversation.cancel()
     }
+    // The cancelled conversation lets go of the microphone a moment later; starting
+    // before that leaves the recording with no sound.
+    try? await Task.sleep(nanoseconds: 700_000_000)
     let sentence = await runtime.recaps.start(title: nil)
     await MainActor.run {
       runtime.island.note = runtime.recaps.isRecording
