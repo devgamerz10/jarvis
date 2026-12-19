@@ -11,6 +11,13 @@ struct DoneSpeakingIntent: LiveActivityIntent {
   func perform() async throws -> some IntentResult { .result() }
 }
 
+struct ToggleMicIntent: LiveActivityIntent {
+  static let title: LocalizedStringResource = "Microphone on or off"
+  static let isDiscoverable = false
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  func perform() async throws -> some IntentResult { .result() }
+}
+
 struct CancelTalkIntent: LiveActivityIntent {
   static let title: LocalizedStringResource = "Cancel"
   static let isDiscoverable = false
@@ -23,6 +30,8 @@ struct IslandButtons: View {
   let live: Bool
   /// Done is only for the moment Jarvis is listening.
   let listening: Bool
+  /// The microphone is off for a moment.
+  var muted = false
 
   static let height: CGFloat = 40
 
@@ -38,6 +47,17 @@ struct IslandButtons: View {
             pill("Done", symbol: "checkmark")
           }
           .buttonStyle(.plain)
+          Button(intent: ToggleMicIntent()) {
+            Image(systemName: muted ? "mic.slash.fill" : "mic.fill")
+              .font(.system(size: 16, weight: .semibold))
+              .foregroundStyle(muted ? Color.black : Color.white)
+              .frame(width: Self.height, height: Self.height)
+              .background(Circle().fill(muted ? Color.white : Color.white.opacity(0.16)))
+              .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
+              .contentTransition(.symbolEffect(.replace))
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(muted ? "Turn the microphone on" : "Turn the microphone off")
         }
         Button(intent: CancelTalkIntent()) {
           Image(systemName: "xmark")

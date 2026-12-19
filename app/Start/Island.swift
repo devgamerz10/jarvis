@@ -91,6 +91,11 @@ final class Island {
   private func current(beat: Int) -> LiveState {
     switch conversation.phase {
     case .listening:
+      if listener.micPaused {
+        return LiveState(
+          stage: .listening, label: "Mic off", text: LiveState.latest(listener.partial),
+          bars: LiveState.bars(level: 0, beat: 0), muted: true)
+      }
       // The bars come from the real microphone level; the beat changes twice a second.
       return LiveState(
         stage: .listening, label: "Listening", text: LiveState.latest(listener.partial),

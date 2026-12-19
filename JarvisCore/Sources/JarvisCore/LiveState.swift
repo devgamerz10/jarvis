@@ -19,10 +19,13 @@ public struct LiveState: Codable, Hashable, Sendable {
     public var beat: Int
     /// "4:00 PM" when a timed reminder was just saved.
     public var time: String?
+    /// The microphone is switched off for a moment; Jarvis is still waiting.
+    public var muted: Bool
 
     public init(
         stage: Stage, label: String, text: String = "",
-        bars: [Double] = LiveState.bars(level: 0, beat: 0), beat: Int = 0, time: String? = nil
+        bars: [Double] = LiveState.bars(level: 0, beat: 0), beat: Int = 0, time: String? = nil,
+        muted: Bool = false
     ) {
         self.stage = stage
         self.label = label
@@ -30,6 +33,7 @@ public struct LiveState: Codable, Hashable, Sendable {
         self.bars = bars
         self.beat = beat
         self.time = time
+        self.muted = muted
     }
 
     /// The latest words matter while someone is speaking, so a long sentence loses its start.

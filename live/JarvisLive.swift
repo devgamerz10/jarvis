@@ -50,7 +50,8 @@ struct JarvisLive: Widget {
                 .contentTransition(.opacity)
             }
             .frame(maxWidth: .infinity, alignment: .center)
-            IslandButtons(live: Look.isLive(state.stage), listening: Look.isListening(state.stage))
+            IslandButtons(
+              live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted)
           }
         }
       } compactLeading: {
@@ -140,7 +141,8 @@ private struct LockCard: View {
       Signal(state: state, height: 30)
     }
     .padding([.top, .horizontal], 16)
-    IslandButtons(live: Look.isLive(state.stage), listening: Look.isListening(state.stage))
+    IslandButtons(
+              live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted)
       .padding(.horizontal, 16)
       .padding(.top, 10)
       .padding(.bottom, 14)

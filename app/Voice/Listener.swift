@@ -98,6 +98,7 @@ final class Listener: ObservableObject {
   ) async throws -> String {
     stopRequested = false
     finishRequested = false
+    micPaused = false
     partial = ""
     level = 0
     defer { level = 0 }
@@ -106,9 +107,9 @@ final class Listener: ObservableObject {
       recognizer.supportsOnDeviceRecognition
     else { throw ListenerError.noRecognizer }
 
-    let start = Date()
-    let deadline = start.addingTimeInterval(maxSeconds)
-    let hardLimit = start.addingTimeInterval(maxSeconds + 2)
+    var start = Date()
+    var deadline = start.addingTimeInterval(maxSeconds)
+    var hardLimit = start.addingTimeInterval(maxSeconds + 2)
     var kept = ""  // words heard before the microphone was reopened
     var reopened = false
 
@@ -117,6 +118,7 @@ final class Listener: ObservableObject {
       current = run
       do {
         let route = try run.start(with: recognizer)
+        run.setMuted(micPaused)
         inputName = route.name
         isBluetooth = route.isBluetooth
         if !reopened { onReady?() }
@@ -135,7 +137,14 @@ final class Listener: ObservableObject {
         try? await Task.sleep(nanoseconds: 100_000_000)
         let snap = run.snapshot
         let now = Date()
-        level = snap.level
+        level = micPaused ? 0 : snap.level
+        if micPaused {
+          // Time with the microphone off does not count towards any of the limits.
+          lastChange = now
+          start = start.addingTimeInterval(0.1)
+          deadline = deadline.addingTimeInterval(0.1)
+          hardLimit = hardLimit.addingTimeInterval(0.1)
+        }
         if snap.text != lastText {
           lastText = snap.text
           lastChange = now
@@ -180,6 +189,15 @@ final class Listener: ObservableObject {
       partial = text
       return text
     }
+  }
+
+  /// True while the microphone is switched off for a moment in the middle of listening.
+  private(set) var micPaused = false
+
+  /// The microphone button on the island: off for a noisy moment, on again after.
+  func toggleMic() {
+    micPaused.toggle()
+    current?.setMuted(micPaused)
   }
 
   /// "Done" on the island: stop listening now and keep what was heard.
@@ -244,6 +262,8 @@ private final class ListenRun: @unchecked Sendable {
     }
     let request = self.request
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+      // While the microphone is off, nothing it hears reaches the recogniser.
+      if self?.isMuted == true { return }
       request.append(buffer)
       self?.measure(buffer)
     }
@@ -270,6 +290,20 @@ private final class ListenRun: @unchecked Sendable {
       self?.markInterrupted()
     })
     return route
+  }
+
+  private var muted = false
+
+  func setMuted(_ value: Bool) {
+    lock.lock()
+    muted = value
+    lock.unlock()
+  }
+
+  private var isMuted: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return muted
   }
 
   /// Stops the microphone and tells the recogniser no more audio is coming.
