@@ -1,7 +1,8 @@
 // Today: the mascot beside the date, the next item as the headline, the day as
 // a track, the next three items, the "Needs you" card for overdue items, the
 // items done today as ticked rows, and the way to History.
-// Rows swipe to mark done, snooze or delete, and tap to edit.
+// The rows are a to-do list: tap the round box to tick a task, tap the tick to
+// undo it. Rows also swipe to mark done, snooze or delete, and tap to edit.
 
 import JarvisCore
 import SwiftUI
@@ -62,12 +63,21 @@ struct TodayScreen: View {
         .glassPanel()
         .bareRow(below: Theme.Space.x14)
     } else {
+      let count = summary.upcoming.count + 1
+      Text("To do, \(summary.upcoming.count)")
+        .textRole(.status)
+        .foregroundStyle(Theme.soft)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, Theme.Space.x12)
+        .padding(.bottom, Theme.Space.x8)
+        .padding(.horizontal, Theme.Space.x18)
+        .accessibilityAddTraits(.isHeader)
+        .cardRow(.first)
       ForEach(Array(summary.upcoming.enumerated()), id: \.element.id) { index, item in
-        Button { editing = item } label: {
-          ItemRow(item: item, now: summary.now)
+        TodoRow(title: item.title, onCheck: { store.markDone(item.id) }, onOpen: { editing = item }) { struck in
+          ItemRow(item: item, now: summary.now, struck: struck)
         }
-        .buttonStyle(PressStyle())
-        .cardRow(CardPart.of(index: index, count: summary.upcoming.count))
+        .cardRow(CardPart.of(index: index + 1, count: count))
         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneAndSnooze(item) }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) { delete(item) }
         .accessibilityHint("Opens the editor. Swipe for done, snooze or delete.")
@@ -89,10 +99,9 @@ struct TodayScreen: View {
         .accessibilityAddTraits(.isHeader)
         .cardRow(.first)
       ForEach(Array(summary.overdue.enumerated()), id: \.element.id) { index, item in
-        Button { editing = item } label: {
-          OverdueRow(item: item, now: summary.now)
+        TodoRow(title: item.title, onCheck: { store.markDone(item.id) }, onOpen: { editing = item }) { struck in
+          OverdueRow(item: item, now: summary.now, struck: struck)
         }
-        .buttonStyle(PressStyle())
         .cardRow(CardPart.of(index: index + 1, count: count))
         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneAndSnooze(item) }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) { delete(item) }
@@ -116,10 +125,24 @@ struct TodayScreen: View {
         .accessibilityAddTraits(.isHeader)
         .cardRow(.first)
       ForEach(Array(summary.doneToday.enumerated()), id: \.element.id) { index, item in
-        Button { editing = item } label: {
-          DoneRow(item: item, now: summary.now)
+        HStack(spacing: 0) {
+          Button {
+            TickCue.undone()
+            var open = item
+            open.doneAt = nil
+            withAnimation(Theme.Motion.present) { store.update(open) }
+          } label: {
+            CheckCircle(checked: true)
+          }
+          .buttonStyle(PressStyle())
+          .padding(.leading, Theme.Space.x6)
+          .accessibilityLabel("Mark not done: \(item.title)")
+          Button { editing = item } label: {
+            DoneRow(item: item, now: summary.now)
+              .padding(.leading, -Theme.Space.x12)
+          }
+          .buttonStyle(PressStyle())
         }
-        .buttonStyle(PressStyle())
         .cardRow(CardPart.of(index: index + 1, count: count))
         .swipeActions(edge: .trailing, allowsFullSwipe: true) { delete(item) }
         .accessibilityHint("Opens the editor. Swipe to delete.")

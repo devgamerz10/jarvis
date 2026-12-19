@@ -7,7 +7,7 @@ import SwiftUI
 struct DaySummary {
   let now: Date
   let today: [Item]       // undone meetings and reminders due today, by time
-  let upcoming: [Item]    // the next three still to come, any day
+  let upcoming: [Item]    // everything still to come today, or the next three when today has fewer
   let overdue: [Item]     // undone and past due, oldest first
   let next: Item?
   let doneToday: [Item]   // meetings and reminders marked done today, latest first
@@ -27,7 +27,8 @@ struct DaySummary {
       .sorted { ($0.due ?? now) < ($1.due ?? now) }
     today = open.filter { calendar.isDate($0.due ?? now, inSameDayAs: now) }
     let future = open.filter { ($0.due ?? now) >= now }
-    upcoming = Array(future.prefix(3))
+    let restOfToday = future.filter { calendar.isDate($0.due ?? now, inSameDayAs: now) }
+    upcoming = restOfToday.count >= 3 ? restOfToday : Array(future.prefix(3))
     overdue = open.filter { ($0.due ?? now) < now }
     next = future.first
   }
@@ -143,6 +144,7 @@ struct DayTrack: View {
 struct ItemRow: View {
   let item: Item
   let now: Date
+  var struck = false
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x14) {
@@ -153,7 +155,8 @@ struct ItemRow: View {
       VStack(alignment: .leading, spacing: Theme.Space.x4) {
         Text(Format.capitalized(item.title))
           .textRole(.rowTitle)
-          .foregroundStyle(Theme.text)
+          .strikethrough(struck, color: Theme.muted)
+          .foregroundStyle(struck ? Theme.soft : Theme.text)
           .lineLimit(2)
         Text(Format.detail(of: item, now: now))
           .textRole(.meta)
@@ -174,10 +177,6 @@ struct DoneRow: View {
 
   var body: some View {
     HStack(alignment: .center, spacing: Theme.Space.x12) {
-      Image(systemName: "checkmark.circle.fill")
-        .font(.system(size: Theme.Size.controlIcon, weight: .semibold))
-        .foregroundStyle(Theme.good)
-        .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: Theme.Space.x4) {
         Text(Format.capitalized(item.title))
           .textRole(.rowTitle)
@@ -202,13 +201,15 @@ struct DoneRow: View {
 struct OverdueRow: View {
   let item: Item
   let now: Date
+  var struck = false
 
   var body: some View {
     HStack(alignment: .center, spacing: Theme.Space.x12) {
       VStack(alignment: .leading, spacing: Theme.Space.x4) {
         Text(Format.capitalized(item.title))
           .textRole(.rowTitle)
-          .foregroundStyle(Theme.text)
+          .strikethrough(struck, color: Theme.muted)
+          .foregroundStyle(struck ? Theme.soft : Theme.text)
           .lineLimit(2)
         Text("Due " + Format.day(item.due ?? now, now: now) + " " + Format.time(item.due ?? now))
           .textRole(.meta)
