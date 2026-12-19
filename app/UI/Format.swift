@@ -1,4 +1,4 @@
-// Dates and times as the screens show them: a 24-hour clock ("13:15") and
+// Dates and times as the screens show them: a 12-hour clock ("1:15 PM") and
 // plain day words ("today", "yesterday", "Fri 18 Dec").
 
 import Foundation
@@ -6,7 +6,7 @@ import JarvisCore
 
 // Not tied to the main actor: DateFormatter is safe to read from any thread once set up.
 enum Format {
-  private static let clock: DateFormatter = make("HH:mm")
+  private static let clock: DateFormatter = make("h:mm a")
   private static let shortDay: DateFormatter = make("EEE d MMM")
   private static let longDay: DateFormatter = make("EEEE d MMMM")
 
@@ -17,7 +17,7 @@ enum Format {
     return formatter
   }
 
-  /// "13:15"
+  /// "1:15 PM", whatever the iPhone's own clock setting is.
   static func time(_ date: Date) -> String {
     clock.string(from: date)
   }
@@ -40,12 +40,12 @@ enum Format {
     }
   }
 
-  /// "Today 13:15"
+  /// "Today 1:15 PM"
   static func dayTime(_ date: Date, now: Date) -> String {
     capitalized(day(date, now: now)) + " " + time(date)
   }
 
-  /// "in 40 minutes", "at 16:00", "tomorrow at 09:00", "Fri 18 Dec at 09:00".
+  /// "in 40 minutes", "at 4:00 PM", "tomorrow at 9:00 AM", "Fri 18 Dec at 9:00 AM".
   static func relative(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
     let minutes = Int((date.timeIntervalSince(now) / 60).rounded(.up))
     if minutes <= 0 { return "now" }

@@ -139,7 +139,7 @@ final class Island {
     case .happy:
       switch conversation.lastOutcome {
       case .save(let item)?:
-        let time = item.due.map { $0.formatted(date: .omitted, time: .shortened) }
+        let time = item.due.map { Format.time($0) }
         return LiveState(stage: .done, label: "Saved", text: said, time: time)
       case .answer?:
         return LiveState(stage: .answer, label: "Answer", text: said)

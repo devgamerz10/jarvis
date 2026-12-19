@@ -106,8 +106,8 @@ struct StatusScreen: View {
           .labelsHidden()
           .tint(Theme.accent)
       }
-      SettingRow(title: "Morning brief at 8:00", detail: "The day's reminders on the Lock Screen") {
-        Toggle("Morning brief at 8:00", isOn: $morningBrief)
+      SettingRow(title: "Morning brief at 8:00 AM", detail: "The day's reminders on the Lock Screen") {
+        Toggle("Morning brief at 8:00 AM", isOn: $morningBrief)
           .labelsHidden()
           .tint(Theme.accent)
           .onChange(of: morningBrief) { _, _ in AppRuntime.shared.resync() }

@@ -72,11 +72,11 @@ struct DayCard: View {
       }
       DayTrack(summary: summary)
       HStack {
-        Text("08:00")
+        Text("8 AM")
         Spacer(minLength: Theme.Space.x8)
         Text("\(Format.time(summary.now)) now")
         Spacer(minLength: Theme.Space.x8)
-        Text("22:00")
+        Text("10 PM")
       }
       .textRole(.meta)
       .foregroundStyle(Theme.muted)
