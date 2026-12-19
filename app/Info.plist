@@ -61,6 +61,8 @@
 	<string>Jarvis photographs business cards and bills so it can read them on this iPhone.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Jarvis turns what you say into text on this iPhone.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

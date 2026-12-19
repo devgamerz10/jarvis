@@ -13,6 +13,11 @@ final class Conversation: ObservableObject {
     case idle, listening, thinking, speaking
   }
 
+  /// How Jarvis says it is ready: "Yes?", or a ding and a buzz once the microphone is open.
+  enum Cue {
+    case spoken, ding
+  }
+
   @Published private(set) var phase: Phase = .idle
   @Published private(set) var lastOutcome: Outcome?
   @Published private(set) var mood: MascotMood = .calm
@@ -26,6 +31,8 @@ final class Conversation: ObservableObject {
   private let understander: any Understanding
   private var flow: Task<Void, Never>?
   private var flowID: UUID?
+  private let readyCue = ReadyCue()
+  private var cue: Cue = .spoken
 
   private static let alertsOff = "Alerts are off, so I can't remind you."
   private static let stillUnsure = "I still can't tell which one, so I changed nothing."
@@ -59,8 +66,10 @@ final class Conversation: ObservableObject {
   }
 
   /// Called by every start method; ignored while a conversation is running.
-  func start() {
+  func start(cue: Cue = .spoken) {
     guard phase == .idle, flow == nil else { return }
+    self.cue = cue
+    mood = .calm
     onStart?()
     let id = UUID()
     flowID = id
@@ -123,7 +132,7 @@ final class Conversation: ObservableObject {
 
   private func run() async {
     mood = .calm
-    await speaker.say("Yes?")
+    if cue == .spoken { await speaker.say("Yes?") }
     guard !Task.isCancelled, let first = await hear() else { return }
 
     let text = first.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -224,7 +233,10 @@ final class Conversation: ObservableObject {
     phase = .listening
     mood = .calm
     do {
-      let text = try await listener.listen()
+      // Only the first listen of a conversation dings; a follow-up question was just spoken.
+      let ready: (() -> Void)? = cue == .ding ? { [readyCue] in readyCue.play() } : nil
+      cue = .spoken
+      let text = try await listener.listen(onReady: ready)
       guard !Task.isCancelled else { return nil }
       lastHeard = text
       return text

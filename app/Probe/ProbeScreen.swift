@@ -107,6 +107,7 @@ struct ProbeScreen: View {
   @ObservedObject var metaStart: MetaStart
   @StateObject private var state = ProbeState()
   @StateObject private var inputsProbe = InputsProbe()
+  @StateObject private var gujarati = GujaratiProbe()
 
   var body: some View {
     NavigationStack {
@@ -118,6 +119,18 @@ struct ProbeScreen: View {
           if let configureError = configureError {
             Text(configureError).foregroundStyle(.red)
           }
+        }
+
+        Section("Gujarati") {
+          Button("1. Check this iPhone") { Task { await gujarati.checkSupport() } }
+            .disabled(gujarati.busy)
+          result(gujarati.support)
+          Button("2. Listen (8 s)") { Task { await gujarati.listen() } }
+            .disabled(gujarati.busy)
+          result(gujarati.heard)
+          Button("3. Speak Gujarati") { gujarati.speak() }
+            .disabled(gujarati.busy)
+          result(gujarati.voice)
         }
 
         Section("Hey Meta") {
@@ -163,6 +176,7 @@ struct ProbeScreen: View {
         Section {
           Button("Copy results") {
             UIPasteboard.general.string = state.allResults
+              + "\n\n[Gujarati]\n\(gujarati.report)"
               + "\n\n[Glasses touch]\n\(inputsProbe.log)"
               + "\n\n[Hey Meta]\nState: \(metaStart.state)\nLast invocation: \(metaStart.lastInvocation)\nLast error: \(metaStart.lastError)"
           }

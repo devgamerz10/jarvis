@@ -1,28 +1,20 @@
 // Action Button / Shortcuts entry point: "Talk to Jarvis".
 //
-// Form chosen for the probe build: a plain `AppIntent` with
-// `supportedModes = .background` and `authenticationPolicy = .alwaysAllowed`.
-// - The plan says to try the plain intent first and only move to
-//   `AudioRecordingIntent` if iOS refuses to record from the background.
-//   `AudioRecordingIntent` (https://developer.apple.com/documentation/appintents/audiorecordingintent)
-//   requires starting a Live Activity for the whole recording ("If you don't
-//   start a Live Activity, the audio recording stops"), which needs a widget
-//   extension target; that is the fallback, not the first try.
+// - `AudioRecordingIntent` is Apple's route for recording from a button. Recording
+//   stops unless a Live Activity runs alongside it, and only a `LiveActivityIntent`
+//   may start one from the background, so this is both (see Island.swift).
+//   https://developer.apple.com/documentation/appintents/audiorecordingintent
 // - `openAppWhenRun` is deprecated in iOS 26; `supportedModes` replaces it
 //   (https://developer.apple.com/documentation/appintents/intentmodes).
-//   `.background` means the intent runs without bringing Jarvis forward, which is
-//   exactly what we want to learn: can it record while locked.
+//   `.background` means the intent runs without bringing Jarvis forward.
 // - `.alwaysAllowed` lets the intent run while the device is locked
 //   (https://developer.apple.com/documentation/appintents/intentauthenticationpolicy).
-//
-// perform() records 5 seconds and writes the outcome to UserDefaults for the
-// probe screen's "Locked start" row.
 
 import AppIntents
 import AVFoundation
 import UIKit
 
-struct StartIntent: AppIntent {
+struct StartIntent: AudioRecordingIntent, LiveActivityIntent {
   static let title: LocalizedStringResource = "Talk to Jarvis"
   static let supportedModes: IntentModes = .background
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
@@ -34,11 +26,17 @@ struct StartIntent: AppIntent {
     LockedStartLog.save(
       foreground: foreground,
       outcome: LockedStartLog.Outcome(audioArrived: false, detail: "started a conversation (audio not measured here)"))
-    await MainActor.run { AppRuntime.shared.conversation.start() }
-    // Stay alive until the conversation ends, or iOS may suspend the app mid-sentence.
+    await MainActor.run {
+      AppRuntime.shared.island.begin()
+      AppRuntime.shared.conversation.start(cue: .ding)
+    }
+    // Stay alive until the conversation has ended and its result has been shown,
+    // or iOS may suspend the app mid-sentence.
     for _ in 0..<240 {
       try? await Task.sleep(nanoseconds: 500_000_000)
-      let idle = await MainActor.run { AppRuntime.shared.conversation.phase == .idle }
+      let idle = await MainActor.run {
+        AppRuntime.shared.conversation.phase == .idle && !AppRuntime.shared.island.isShowing
+      }
       if idle { break }
     }
     return .result()
@@ -110,7 +108,7 @@ enum LockedStartLog {
       App was foreground: \(defaults.bool(forKey: foregroundKey))
       Audio arrived: \(defaults.bool(forKey: audioKey))
       \(defaults.string(forKey: detailKey) ?? "")
-      Form: plain AppIntent, supportedModes .background
+      Form: AudioRecordingIntent with a Live Activity
       """
   }
 }

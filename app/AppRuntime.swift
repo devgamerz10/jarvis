@@ -18,6 +18,7 @@ final class AppRuntime {
   let glassesButton = GlassesButton()
   let keeper = BackgroundKeeper()
   let conversation: Conversation
+  let island: Island
   let clients = ClientStore()
   let money = MoneyStore()
   let ideas = IdeaStore()
@@ -40,6 +41,7 @@ final class AppRuntime {
 
   private init() {
     conversation = Conversation(store: store, notifier: notifier, listener: listener, speaker: speaker)
+    island = Island(conversation: conversation, listener: listener)
     notifier.store = store
     notifier.soundName = { [speaker] alert in speaker.alertFile(for: alert) }
     store.onChange = { [weak self] _ in self?.resync() }

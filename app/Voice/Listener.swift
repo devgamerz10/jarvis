@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import JarvisCore
 import Speech
 
 enum ListenerError: LocalizedError {
@@ -27,6 +28,8 @@ enum VoiceSession {
     // .defaultToSpeaker: without glasses, replies come from the loudspeaker, not the earpiece.
     do {
       try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+      // Without this iOS mutes the ready buzz while the microphone is open.
+      try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
       try session.setActive(true)
     } catch {
       let text = String(reflecting: error)
@@ -59,6 +62,8 @@ final class Listener: ObservableObject {
   @Published private(set) var partial: String = ""
   @Published private(set) var inputName: String = ""
   @Published private(set) var isBluetooth: Bool = false
+  /// How loud the microphone is now, 0 to 1. Read by the Dynamic Island.
+  private(set) var level: Double = 0
 
   /// Reads whether the glasses are available as a microphone without opening it,
   /// so the screens are right before the first conversation. The category is set
@@ -80,9 +85,14 @@ final class Listener: ObservableObject {
   private var stopRequested = false
   private var current: ListenRun?
 
-  func listen(maxSeconds: Double = 30, silenceSeconds: Double = 1.5) async throws -> String {
+  /// `onReady` is called once, when the microphone is open and words will be heard.
+  func listen(
+    maxSeconds: Double = 30, silenceSeconds: Double = 1.5, onReady: (() -> Void)? = nil
+  ) async throws -> String {
     stopRequested = false
     partial = ""
+    level = 0
+    defer { level = 0 }
     guard await VoiceSession.permissionsGranted() else { throw ListenerError.notAllowed }
     guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
       recognizer.supportsOnDeviceRecognition
@@ -101,6 +111,7 @@ final class Listener: ObservableObject {
         let route = try run.start(with: recognizer)
         inputName = route.name
         isBluetooth = route.isBluetooth
+        if !reopened { onReady?() }
       } catch {
         run.cancel()
         current = nil
@@ -116,6 +127,7 @@ final class Listener: ObservableObject {
         try? await Task.sleep(nanoseconds: 100_000_000)
         let snap = run.snapshot
         let now = Date()
+        level = snap.level
         if snap.text != lastText {
           lastText = snap.text
           lastChange = now
@@ -184,6 +196,7 @@ private final class ListenRun: @unchecked Sendable {
     var isFinal: Bool
     var failed: Bool
     var interrupted: Bool
+    var level: Double = 0
   }
 
   private let engine = AVAudioEngine()
@@ -216,8 +229,9 @@ private final class ListenRun: @unchecked Sendable {
       throw ListenerError.lostMicrophone
     }
     let request = self.request
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
       request.append(buffer)
+      self?.measure(buffer)
     }
     tapInstalled = true
     engine.prepare()
@@ -273,6 +287,18 @@ private final class ListenRun: @unchecked Sendable {
       if result.isFinal { state.isFinal = true }
     }
     if error != nil { state.failed = true }
+  }
+
+  private func measure(_ buffer: AVAudioPCMBuffer) {
+    guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+    var sum: Double = 0
+    for index in 0..<Int(buffer.frameLength) {
+      sum += Double(samples[index]) * Double(samples[index])
+    }
+    let level = LiveState.level(rms: (sum / Double(buffer.frameLength)).squareRoot())
+    lock.lock()
+    state.level = level
+    lock.unlock()
   }
 
   private func markInterrupted() {

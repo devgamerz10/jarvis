@@ -1,0 +1,127 @@
+// Shows a conversation in the Dynamic Island and on the Lock Screen. iOS only lets
+// this begin from the background inside StartIntent, so only the Action Button
+// (or the shortcut) starts it. One loop sends every update, so they stay in order.
+
+import ActivityKit
+import Foundation
+import JarvisCore
+
+@MainActor
+final class Island {
+  /// Why the last activity did not start, shown on Status.
+  private(set) var lastError = "none"
+  var isShowing: Bool { worker != nil }
+
+  private let conversation: Conversation
+  private let listener: Listener
+  private var worker: Task<Void, Never>?
+
+  private static let step: UInt64 = 250_000_000
+  private static let holdSteps = 16  // four seconds with the result on show
+
+  init(conversation: Conversation, listener: Listener) {
+    self.conversation = conversation
+    self.listener = listener
+    // Left over from a run that iOS ended early.
+    for old in Activity<JarvisActivity>.activities {
+      Task { await old.end(nil, dismissalPolicy: .immediate) }
+    }
+  }
+
+  /// Call just before `conversation.start`, in the same turn of the main actor.
+  func begin() {
+    guard worker == nil else { return }
+    let first = LiveState(stage: .ready, label: "Jarvis")
+    do {
+      let activity = try Activity.request(
+        attributes: JarvisActivity(), content: ActivityContent(state: first, staleDate: nil))
+      lastError = "none"
+      worker = Task { [weak self] in
+        await self?.follow(activity, from: first)
+        self?.worker = nil
+      }
+    } catch {
+      lastError = error.localizedDescription
+    }
+  }
+
+  private func follow(_ activity: Activity<JarvisActivity>, from first: LiveState) async {
+    var sent = first
+    repeat {
+      var tick = 0
+      while conversation.phase != .idle {
+        let next = current(beat: tick / 2)
+        if next != sent {
+          // An alert opens the island for a moment and lights a dark Lock Screen.
+          let opens = next.stage == .listening && sent.stage != .listening
+          await send(next, to: activity, opening: opens)
+          sent = next
+        }
+        tick += 1
+        try? await Task.sleep(nanoseconds: Self.step)
+      }
+      // Cancelled: nothing to show.
+      guard conversation.mood != .calm else { break }
+      let last = result()
+      if last != sent {
+        await send(last, to: activity, opening: last.stage != sent.stage)
+        sent = last
+      }
+      for _ in 0..<Self.holdSteps where conversation.phase == .idle {
+        try? await Task.sleep(nanoseconds: Self.step)
+      }
+    } while conversation.phase != .idle
+    await activity.end(nil, dismissalPolicy: .immediate)
+  }
+
+  private func send(_ state: LiveState, to activity: Activity<JarvisActivity>, opening: Bool) async {
+    let content = ActivityContent(state: state, staleDate: nil)
+    guard opening else {
+      await activity.update(content)
+      return
+    }
+    // The ding is Jarvis's own, timed to the microphone, so the alert itself is silent.
+    let alert = AlertConfiguration(
+      title: "Jarvis", body: "\(state.label)", sound: .named("silent.wav"))
+    await activity.update(content, alertConfiguration: alert)
+  }
+
+  // MARK: - What to show
+
+  private func current(beat: Int) -> LiveState {
+    switch conversation.phase {
+    case .listening:
+      // The bars come from the real microphone level; the beat changes twice a second.
+      return LiveState(
+        stage: .listening, label: "Listening", text: LiveState.latest(listener.partial),
+        bars: LiveState.bars(level: listener.level, beat: beat))
+    case .thinking:
+      return LiveState(
+        stage: .thinking, label: "Thinking", text: LiveState.latest(conversation.lastHeard), beat: beat % 3)
+    case .speaking, .idle:
+      return result()
+    }
+  }
+
+  private func result() -> LiveState {
+    let said = LiveState.opening(conversation.lastSentence)
+    switch conversation.mood {
+    case .calm, .sleep:
+      return LiveState(stage: .ready, label: "Jarvis")
+    case .think:
+      return LiveState(stage: .asking, label: "One question", text: said)
+    case .oops:
+      return LiveState(stage: .trouble, label: "Not done", text: said)
+    case .happy:
+      switch conversation.lastOutcome {
+      case .save(let item)?:
+        let time = item.due.map { $0.formatted(date: .omitted, time: .shortened) }
+        return LiveState(stage: .done, label: "Saved", text: said, time: time)
+      case .answer?:
+        return LiveState(stage: .answer, label: "Answer", text: said)
+      default:
+        return LiveState(stage: .done, label: "Done", text: said)
+      }
+    }
+  }
+}

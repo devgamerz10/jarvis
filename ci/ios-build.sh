@@ -29,6 +29,8 @@ fi
 app=build/Build/Products/Release-iphoneos/Jarvis.app
 test -f "$app/Jarvis" || { echo "App executable is missing"; exit 1; }
 
+test -f "$app/PlugIns/JarvisLive.appex/JarvisLive" || { echo "Dynamic Island extension is missing"; exit 1; }
+
 rm -rf Payload Jarvis.ipa
 mkdir Payload
 cp -R "$app" Payload/

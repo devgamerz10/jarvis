@@ -194,7 +194,7 @@ private final class TranscriptBox {
 enum SpeechProbe {
   static let seconds: UInt64 = 8
 
-  static func run() async -> String {
+  static func run(locale: String = "en-US") async -> String {
     guard await Mic.requestPermission() else {
       return "Microphone permission denied (Settings > Jarvis > Microphone)."
     }
@@ -204,12 +204,12 @@ enum SpeechProbe {
     guard status == .authorized else {
       return "Speech recognition not authorised (status \(status.rawValue))."
     }
-    guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) else {
-      return "No en-US speech recogniser on this phone."
+    guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: locale)) else {
+      return "No \(locale) speech recogniser on this phone."
     }
     // Nothing may leave the phone: stop if on-device recognition is not offered.
     guard recognizer.supportsOnDeviceRecognition else {
-      return "On-device recognition NOT supported for en-US; probe stopped (no network speech)."
+      return "On-device recognition NOT supported for \(locale); probe stopped (no network speech)."
     }
 
     let request = SFSpeechAudioBufferRecognitionRequest()
