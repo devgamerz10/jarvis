@@ -18,6 +18,11 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
   /// File name in Library/Sounds for the spoken alert; nil means the default sound.
   var soundName: ((PlannedAlert) -> String?)?
   weak var store: ItemStore?
+  /// Place reminders: how many notifications they need, how to add them after a sync,
+  /// and what "Done" on one of them does.
+  var reserved: (() -> Int)?
+  var afterSync: (() async -> Void)?
+  var onPlaceDone: ((String) -> Void)?
 
   private var syncGeneration = 0
 
@@ -32,7 +37,11 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     let category = UNNotificationCategory(
       identifier: Notifier.categoryID, actions: [done, snooze], intentIdentifiers: [],
       options: [])
-    center.setNotificationCategories([category])
+    let placeDone = UNNotificationAction(
+      identifier: PlaceStore.doneActionID, title: "Done", options: [])
+    let placeCategory = UNNotificationCategory(
+      identifier: PlaceStore.categoryID, actions: [placeDone], intentIdentifiers: [], options: [])
+    center.setNotificationCategories([category, placeCategory])
   }
 
   func requestPermission() async {
@@ -61,7 +70,8 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     // iOS keeps 64 pending notifications; the morning briefs take the last few places.
     let briefOn = (UserDefaults.standard.object(forKey: "morningBrief") as? Bool) ?? true
     let plan = AlertPlan.plan(
-      for: items, now: Date(), calendar: calendar, limit: briefOn ? 64 - Self.briefDays : 64)
+      for: items, now: Date(), calendar: calendar,
+      limit: (briefOn ? 64 - Self.briefDays : 64) - (reserved?() ?? 0))
     droppedIDs = plan.droppedItemIDs
     dropped = plan.droppedItemIDs.count
 
@@ -88,6 +98,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     }
     if briefOn, generation == syncGeneration {
       await addBriefs(for: items, calendar: calendar)
+    }
+    if generation == syncGeneration {
+      await afterSync?()
     }
   }
 
@@ -133,6 +146,12 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     didReceive response: UNNotificationResponse
   ) async {
     let action = response.actionIdentifier
+    if action == PlaceStore.doneActionID,
+      let group = response.notification.request.content.userInfo[PlaceStore.groupKey] as? String
+    {
+      await Task { @MainActor in self.onPlaceDone?(group) }.value
+      return
+    }
     let idText = response.notification.request.content.userInfo[Notifier.itemKey] as? String
     guard let idText, let id = UUID(uuidString: idText) else { return }
     await Task { @MainActor in

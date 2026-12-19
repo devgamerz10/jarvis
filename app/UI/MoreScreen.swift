@@ -28,6 +28,10 @@ struct MoreScreen: View {
         MoreDivider()
         MoreRow(icon: "lightbulb", title: "Ideas", detail: "Your inbox for Claude Code") { tab = .ideas }
         MoreDivider()
+        MoreRow(icon: "mappin.and.ellipse", title: "Places", detail: "Reminders when you reach or leave a place") {
+          tab = .places
+        }
+        MoreDivider()
         MoreRow(
           icon: "person.2.wave.2", title: "Meetings",
           detail: recaps.isRecording ? "Recording now" : "Recaps and action items"

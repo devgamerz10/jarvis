@@ -57,6 +57,8 @@
 	<string>Jarvis connects to your Meta glasses over Bluetooth.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Jarvis adds a scanned business card to your contacts when you ask it to.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Jarvis saves a place you name and reminds you when you reach or leave it.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Jarvis listens through your glasses when you start it.</string>
 	<key>NSCameraUsageDescription</key>

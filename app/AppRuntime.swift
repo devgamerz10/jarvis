@@ -23,6 +23,7 @@ final class AppRuntime {
   let money = MoneyStore()
   let ideas = IdeaStore()
   let cards = CardStore()
+  let places = PlaceStore()
   let recaps = RecapStore()
   let capture = CaptureRequest()
 
@@ -46,6 +47,10 @@ final class AppRuntime {
     notifier.store = store
     notifier.soundName = { [speaker] alert in speaker.alertFile(for: alert) }
     store.onChange = { [weak self] _ in self?.resync() }
+    places.onChange = { [weak self] in self?.resync() }
+    notifier.reserved = { [places] in places.groups.count }
+    notifier.afterSync = { [places] in await places.schedule() }
+    notifier.onPlaceDone = { [places] group in places.finishGroup(group) }
     metaStart.onInvoked = { [weak self] in self?.conversation.start() }
     glassesButton.onPress = { [weak self] in self?.conversation.start() }
     glassesButton.begin()
@@ -102,6 +107,9 @@ final class AppRuntime {
     if let command = CaptureCommand.parse(text) {
       capture.mode = command
       return CapturePhrases.opening(command)
+    }
+    if let command = PlaceCommand.parse(text) {
+      return await places.handle(command, now: now)
     }
     if let idea = IdeaCommand.parse(text) {
       return ideas.handle(idea, now: now)
