@@ -22,6 +22,9 @@ final class RecapRecorder: ObservableObject {
   /// True while the microphone is gone (a call, a dropped route) and being reopened.
   @Published private(set) var isWaitingForMicrophone: Bool = false
 
+  /// False while something else still needs the audio session, so stopping leaves it open.
+  var mayCloseSession: @MainActor () -> Bool = { true }
+
   private var kept = ""  // text of the tasks that have finished
   private var current: RecapRun?
   private var recognizer: SFSpeechRecognizer?
@@ -75,7 +78,7 @@ final class RecapRecorder: ObservableObject {
     recognizer = nil
     isRecording = false
     isWaitingForMicrophone = false
-    VoiceSession.close()
+    if mayCloseSession() { VoiceSession.close() }
     return transcript
   }
 

@@ -39,6 +39,8 @@ struct Recapper {
 
   static let chunkCharacters = 6000
   static let maxPoints = 6
+  /// The longest one model call may take before the summary is given up.
+  static let answerCeiling: UInt64 = 90_000_000_000
 
   static var isAvailable: Bool {
     if case .available = SystemLanguageModel.default.availability { return true }
@@ -104,44 +106,54 @@ struct Recapper {
   }
 
   private func notes(for chunk: String, part: Int, of total: Int) async -> RecapChunkNotes? {
-    let session = LanguageModelSession(
-      instructions: """
-        You write meeting notes from a spoken transcript made by speech recognition, \
-        so expect small mistakes in the words.
-        Write three to five short bullet points about what was discussed and decided, \
-        and list any tasks someone agreed to do.
-        Use only what is in the transcript. Do not invent names, dates, times or amounts; \
-        copy them exactly as spoken.
-        """
-    )
     let prompt = "Transcript, part \(part) of \(total):\n\(chunk)"
-    do {
-      let response = try await session.respond(to: prompt, generating: RecapChunkNotes.self)
-      return response.content
-    } catch {
-      return nil
+    return await Self.withinCeiling {
+      let session = LanguageModelSession(
+        instructions: """
+          You write meeting notes from a spoken transcript made by speech recognition, \
+          so expect small mistakes in the words.
+          Write three to five short bullet points about what was discussed and decided, \
+          and list any tasks someone agreed to do.
+          Use only what is in the transcript. Do not invent names, dates, times or amounts; \
+          copy them exactly as spoken.
+          """
+      )
+      return try await session.respond(to: prompt, generating: RecapChunkNotes.self).content
     }
   }
 
   private func combine(points: String, actions: String) async -> RecapFinalNotes? {
-    let session = LanguageModelSession(
-      instructions: """
-        You are given bullet points written from consecutive parts of one meeting.
-        Merge them into at most six short bullet points for the whole meeting, \
-        and give every agreed task once, removing repeats.
-        Use only what is given. Do not invent names, dates, times or amounts; \
-        copy them exactly as written.
-        """
-    )
-    var prompt = "Bullet points:\n\(points)"
-    if !actions.isEmpty {
-      prompt += "\n\nTasks:\n\(actions)"
+    let prompt = actions.isEmpty
+      ? "Bullet points:\n\(points)"
+      : "Bullet points:\n\(points)\n\nTasks:\n\(actions)"
+    return await Self.withinCeiling {
+      let session = LanguageModelSession(
+        instructions: """
+          You are given bullet points written from consecutive parts of one meeting.
+          Merge them into at most six short bullet points for the whole meeting, \
+          and give every agreed task once, removing repeats.
+          Use only what is given. Do not invent names, dates, times or amounts; \
+          copy them exactly as written.
+          """
+      )
+      return try await session.respond(to: prompt, generating: RecapFinalNotes.self).content
     }
-    do {
-      let response = try await session.respond(to: prompt, generating: RecapFinalNotes.self)
-      return response.content
-    } catch {
-      return nil
+  }
+
+  /// Runs one model call against the clock. Nil when the model fails or stalls past
+  /// the ceiling, so a stuck model cannot leave the summary spinning for ever.
+  private static func withinCeiling<Notes: Sendable>(
+    _ ask: @escaping @Sendable () async throws -> Notes
+  ) async -> Notes? {
+    await withTaskGroup(of: Notes?.self) { group in
+      group.addTask { try? await ask() }
+      group.addTask {
+        try? await Task.sleep(nanoseconds: answerCeiling)
+        return nil
+      }
+      let first = await group.next() ?? nil
+      group.cancelAll()
+      return first
     }
   }
 }

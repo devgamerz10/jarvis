@@ -92,7 +92,9 @@ struct RecapsScreen: View {
   }
 
   private var line: String {
-    if store.isSaving { return "Writing the summary. Long meetings take a minute." }
+    if store.isSaving {
+      return store.summarisingID == nil ? "Saving the meeting." : "Writing the summary. Long meetings take a minute."
+    }
     if store.isRecording {
       if store.isWaitingForMicrophone { return "The microphone dropped. I will carry on when it is back." }
       return "Listening to the meeting. Say \u{201C}stop meeting\u{201D} when you are done."
@@ -118,7 +120,7 @@ private struct RecorderPanel: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.x14) {
       if store.isSaving {
-        SavingState()
+        SavingState(isSummarising: store.summarisingID != nil)
       } else if store.isRecording {
         RecordingState(store: store)
         RecapConsentLine()
@@ -155,6 +157,23 @@ private struct RecorderPanel: View {
           RoundedRectangle(cornerRadius: Theme.Radius.inner, style: .continuous)
             .fill(Theme.Glass.flat))
         .accessibilityLabel("Recap title, optional")
+      Picker("Meeting language", selection: $store.language) {
+        ForEach(RecapLanguage.allCases) { language in
+          Text(language.label).tag(language)
+        }
+      }
+      .pickerStyle(.segmented)
+      .disabled(store.isRecording || store.isSaving || store.isPreparing)
+      if store.isPreparing {
+        HStack(spacing: Theme.Space.x8) {
+          ProgressView()
+            .tint(Theme.accent)
+          Text(GujaratiPhrases.gettingFiles)
+            .textRole(.label)
+            .foregroundStyle(Theme.muted)
+        }
+        .accessibilityElement(children: .combine)
+      }
       RecapConsentLine()
       if let problem {
         Label(problem, systemImage: "exclamationmark.circle")
@@ -174,6 +193,8 @@ private struct RecorderPanel: View {
           }
         }
       }
+      // A second tap during the download would only be told a recording is starting.
+      .disabled(store.isPreparing)
     }
   }
 }
@@ -235,15 +256,18 @@ private struct RecordingState: View {
 }
 
 private struct SavingState: View {
+  /// False for the moment before the summary starts, and for Gujarati, which has none.
+  let isSummarising: Bool
+
   var body: some View {
     HStack(spacing: Theme.Space.x12) {
       ProgressView()
         .tint(Theme.accent)
       VStack(alignment: .leading, spacing: Theme.Space.x4) {
-        Text("Writing the summary")
+        Text(isSummarising ? "Writing the summary" : "Saving the meeting")
           .textRole(.cardTitle)
           .foregroundStyle(Theme.text)
-        Text("The transcript is already saved.")
+        Text(isSummarising ? "The transcript is already saved." : "Catching the last words.")
           .textRole(.meta)
           .foregroundStyle(Theme.muted)
       }

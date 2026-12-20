@@ -9,6 +9,8 @@ struct ItemEditor: View {
   let onDelete: () -> Void
 
   @State private var draft: Item
+  @State private var askDelete = false
+  @FocusState private var titleFocused: Bool
   @Environment(\.dismiss) private var dismiss
 
   init(item: Item, onSave: @escaping (Item) -> Void, onDelete: @escaping () -> Void) {
@@ -48,6 +50,7 @@ struct ItemEditor: View {
       Form {
         Section("Title") {
           TextField("Title", text: $draft.title, axis: .vertical)
+            .focused($titleFocused)
         }
         if draft.due != nil {
           Section("When") {
@@ -68,10 +71,7 @@ struct ItemEditor: View {
           }
         }
         Section {
-          Button("Delete", role: .destructive) {
-            onDelete()
-            dismiss()
-          }
+          Button("Delete", role: .destructive) { askDelete = true }
         }
       }
       .scrollContentBackground(.hidden)
@@ -91,6 +91,19 @@ struct ItemEditor: View {
           }
           .disabled(trimmedTitle.isEmpty)
         }
+        ToolbarItemGroup(placement: .keyboard) {
+          Spacer()
+          Button("Done") { titleFocused = false }
+        }
+      }
+      .alert("Delete this \(kindName.lowercased())?", isPresented: $askDelete) {
+        Button("Delete", role: .destructive) {
+          onDelete()
+          dismiss()
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("This cannot be undone.")
       }
     }
     .tint(Theme.accent)

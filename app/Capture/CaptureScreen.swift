@@ -3,6 +3,7 @@
 // the fields; the person checks them and saves. Results go back through the
 // closures; this screen writes to no store itself.
 
+import AVFoundation
 import JarvisCore
 import PhotosUI
 import SwiftUI
@@ -19,6 +20,8 @@ struct CaptureScreen: View {
   @State private var forBack = false
   @State private var typing = false
   @State private var libraryItem: PhotosPickerItem?
+  @State private var photoFailed = false
+  @State private var cameraOff = false
 
   /// Save hands the result to the matching closure, then calls `onClose`.
   init(
@@ -84,6 +87,14 @@ struct CaptureScreen: View {
     .onChange(of: libraryItem) { _, item in
       load(item)
     }
+    .alert("Camera is off", isPresented: $cameraOff) {
+      Button("Open Settings") {
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("Allow the camera for Jarvis in Settings to take photos here. You can still choose a photo.")
+    }
   }
 
   // MARK: Parts
@@ -95,7 +106,7 @@ struct CaptureScreen: View {
       CardPanel(form: $model.card)
       Button {
         forBack = true
-        showCamera = true
+        openCamera()
       } label: {
         CaptureButtonLabel(
           title: model.backPhoto == nil ? "Add the back side" : "Back side added. Scan it again",
@@ -121,7 +132,7 @@ struct CaptureScreen: View {
         CaptureButtonLabel(title: "Choose photo", symbol: "photo.on.rectangle", isMain: false)
       }
       .buttonStyle(PressStyle())
-      Button { showCamera = true } label: {
+      Button { openCamera() } label: {
         CaptureButtonLabel(title: CameraPicker.hasCamera ? "Take photo" : "Open photos", symbol: "camera", isMain: true)
       }
       .buttonStyle(PressStyle())
@@ -184,6 +195,7 @@ struct CaptureScreen: View {
   private var statusLine: String {
     switch model.phase {
     case .waiting:
+      if photoFailed { return "That photo could not be opened. Try another." }
       return model.mode == .photoNote ? "Take a photo, or choose one." : "Take a photo of \(thing), or choose one."
     case .reading:
       return "Reading \(thing)."
@@ -201,11 +213,36 @@ struct CaptureScreen: View {
 
   private func load(_ item: PhotosPickerItem?) {
     guard let item else { return }
+    photoFailed = false
     Task {
       if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
         model.use(image)
+      } else {
+        photoFailed = true
       }
       libraryItem = nil
+    }
+  }
+
+  /// Opens the camera once it is allowed; a refusal shows the way to Settings
+  /// instead of a black camera. Without a camera the photo library opens, which needs no check.
+  private func openCamera() {
+    photoFailed = false
+    guard CameraPicker.hasCamera else {
+      showCamera = true
+      return
+    }
+    switch AVCaptureDevice.authorizationStatus(for: .video) {
+    case .denied, .restricted:
+      cameraOff = true
+    case .notDetermined:
+      AVCaptureDevice.requestAccess(for: .video) { granted in
+        DispatchQueue.main.async {
+          if granted { showCamera = true } else { cameraOff = true }
+        }
+      }
+    default:
+      showCamera = true
     }
   }
 
@@ -225,6 +262,7 @@ struct CaptureScreen: View {
       guard let data = model.photoData() else { return }
       onPhotoNote(model.noteText.trimmingCharacters(in: .whitespacesAndNewlines), data)
     }
+    UINotificationFeedbackGenerator().notificationOccurred(.success)
     onClose()
   }
 }

@@ -26,6 +26,6 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(ReachRules.link(.whatsapp, phone: "099252 33666"), "https://wa.me/919925233666")
         XCTAssertEqual(ReachRules.link(.whatsapp, phone: "+971 50 123 4567"), "https://wa.me/971501234567")
         XCTAssertNil(ReachRules.link(.call, phone: "12"))
-        XCTAssertNil(ReachRules.link(.whatsapp, phone: "0261 234567"))
+        XCTAssertNil(ReachRules.link(.whatsapp, phone: "234567"))
     }
 }

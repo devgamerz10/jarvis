@@ -118,9 +118,12 @@ struct CaptureTextField: View {
   var keyboard: UIKeyboardType = .default
   var content: UITextContentType? = nil
   var capitalization: TextInputAutocapitalization = .words
+  /// Lets a long value (an address) wrap to up to three lines instead of clipping.
+  var wraps = false
 
   var body: some View {
-    TextField(label, text: $text, prompt: Text("Add").foregroundStyle(Theme.muted))
+    TextField(label, text: $text, prompt: Text("Add").foregroundStyle(Theme.muted), axis: wraps ? .vertical : .horizontal)
+      .lineLimit(wraps ? 1...3 : 1...1)
       .textRole(.rowTitle)
       .foregroundStyle(Theme.text)
       .multilineTextAlignment(.trailing)

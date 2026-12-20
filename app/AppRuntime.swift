@@ -46,6 +46,11 @@ final class AppRuntime {
     island = Island(conversation: conversation, listener: listener)
     island.isRecordingMeeting = { [weak self] in self?.recaps.isRecording ?? false }
     island.meetingStartedAt = { [weak self] in self?.recaps.startedAt }
+    // A meeting that stops while Jarvis listens or speaks leaves the audio session to them.
+    recaps.mayCloseSession = { [weak self] in
+      guard let self else { return true }
+      return self.conversation.phase == .idle && !self.speaker.isBusy && !self.keeper.isRunning
+    }
     notifier.store = store
     notifier.soundName = { [speaker] alert in speaker.alertFile(for: alert) }
     store.onChange = { [weak self] _ in self?.resync() }

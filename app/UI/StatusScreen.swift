@@ -25,6 +25,7 @@ struct StatusScreen: View {
         MascotLine(mood: mood, text: problems.first ?? "Everything is working.")
         partsCard
         settingsCard
+        supportSection
         Text("Jarvis \(version), your data stays on this phone")
           .textRole(.meta)
           .foregroundStyle(Theme.muted)
@@ -90,7 +91,9 @@ struct StatusScreen: View {
       // ProbeScreen has its own NavigationStack, so it opens as a sheet rather
       // than being pushed into a second stack.
       Button { showProbe = true } label: {
-        StatusRow(title: "Test screen", detail: "Checks from the probe build", value: "Open", tone: .action)
+        StatusRow(
+          title: "Developer checks", detail: "Tests for the microphone, speech and Gujarati",
+          value: "Open", tone: .action)
       }
       .buttonStyle(PressStyle())
     }
@@ -128,14 +131,41 @@ struct StatusScreen: View {
     .glassPanel()
   }
 
+  /// The raw error text from the voice and button code, kept for whoever helps with a problem.
+  @ViewBuilder
+  private var supportSection: some View {
+    let lines = supportLines
+    if !lines.isEmpty {
+      Text("For support")
+        .textRole(.label)
+        .foregroundStyle(Theme.soft)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, Theme.Space.x8)
+        .accessibilityAddTraits(.isHeader)
+      VStack(spacing: 0) {
+        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+          SupportRow(title: line.title, detail: line.detail, first: index == 0)
+        }
+      }
+      .padding(.vertical, Theme.Space.x4)
+      .padding(.horizontal, Theme.Space.x18)
+      .glassPanel()
+    }
+  }
+
+  private var supportLines: [(title: String, detail: String)] {
+    var lines: [(title: String, detail: String)] = []
+    if VoiceSession.lastError != "none" { lines.append(("Voice audio", VoiceSession.lastError)) }
+    if button.lastError != "none" { lines.append(("Glasses button", button.lastError)) }
+    return lines
+  }
+
   // MARK: State in words
 
   /// While on, the capture button talks to Jarvis and takes no photos.
   private var buttonDetail: String {
     guard button.isOn else { return "Off, the button takes photos" }
-    let audio = VoiceSession.lastError == "none" ? "" : ". Audio: \(VoiceSession.lastError)"
-    if button.lastPress != "never" { return "\(button.state). Last press \(button.lastPress)\(audio)" }
-    if !button.state.hasPrefix("On"), button.lastError != "none" { return "\(button.state). \(button.lastError)" }
+    if button.lastPress != "never" { return "\(button.state). Last press \(button.lastPress)" }
     return button.state
   }
 
@@ -252,6 +282,29 @@ private struct SettingRow<Control: View>: View {
     .padding(.vertical, Theme.Space.x12)
     .frame(minHeight: Theme.Size.touch)
     .overlay(alignment: .top) { RowDivider(hidden: first) }
+  }
+}
+
+/// A raw technical line under "For support": a title and the text as the code wrote it.
+private struct SupportRow: View {
+  let title: String
+  let detail: String
+  let first: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Theme.Space.x4) {
+      Text(title)
+        .textRole(.rowTitle)
+        .foregroundStyle(Theme.text)
+      Text(detail)
+        .textRole(.meta)
+        .foregroundStyle(Theme.muted)
+        .textSelection(.enabled)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, Theme.Space.x12)
+    .overlay(alignment: .top) { RowDivider(hidden: first) }
+    .accessibilityElement(children: .combine)
   }
 }
 

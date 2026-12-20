@@ -16,6 +16,8 @@ struct MoneyEntryEditor: View {
   @State private var isBusiness: Bool
   @State private var note: String
   @State private var date: Date
+  @State private var askDelete = false
+  @FocusState private var amountFocused: Bool
   @Environment(\.dismiss) private var dismiss
 
   /// `entry` nil adds a new expense dated `now`.
@@ -60,6 +62,7 @@ struct MoneyEntryEditor: View {
               .foregroundStyle(Theme.muted)
               .accessibilityHidden(true)
             TextField("0", text: $amountText)
+              .focused($amountFocused)
               .keyboardType(.decimalPad)
               .monospacedDigit()
               .accessibilityLabel("Amount in rupees")
@@ -80,12 +83,9 @@ struct MoneyEntryEditor: View {
           TextField("Note", text: $note)
           DatePicker("Date", selection: $date, displayedComponents: .date)
         }
-        if let onDelete {
+        if onDelete != nil {
           Section {
-            Button("Delete", role: .destructive) {
-              onDelete()
-              dismiss()
-            }
+            Button("Delete", role: .destructive) { askDelete = true }
           }
         }
       }
@@ -109,6 +109,19 @@ struct MoneyEntryEditor: View {
           Button("Save") { save() }
             .disabled(paise == nil)
         }
+        ToolbarItemGroup(placement: .keyboard) {
+          Spacer()
+          Button("Done") { amountFocused = false }
+        }
+      }
+      .alert("Delete this entry?", isPresented: $askDelete) {
+        Button("Delete", role: .destructive) {
+          onDelete?()
+          dismiss()
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("This cannot be undone.")
       }
     }
     .tint(Theme.accent)
@@ -139,6 +152,7 @@ struct MoneyBudgetEditor: View {
 
   @State private var category: MoneyCategory
   @State private var amountText: String
+  @FocusState private var amountFocused: Bool
   @Environment(\.dismiss) private var dismiss
 
   /// `budget` nil picks from `free`, the spending categories with no budget yet.
@@ -176,6 +190,7 @@ struct MoneyBudgetEditor: View {
               .foregroundStyle(Theme.muted)
               .accessibilityHidden(true)
             TextField("Each month", text: $amountText)
+              .focused($amountFocused)
               .keyboardType(.decimalPad)
               .monospacedDigit()
               .accessibilityLabel("Monthly budget in rupees")
@@ -208,6 +223,10 @@ struct MoneyBudgetEditor: View {
             dismiss()
           }
           .disabled(paise == nil || choices.isEmpty)
+        }
+        ToolbarItemGroup(placement: .keyboard) {
+          Spacer()
+          Button("Done") { amountFocused = false }
         }
       }
     }

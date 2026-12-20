@@ -75,6 +75,7 @@ struct TodoRow<Content: View>: View {
   @ViewBuilder let content: (_ struck: Bool) -> Content
 
   @State private var checked = false
+  @State private var pending: Task<Void, Never>?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -87,25 +88,28 @@ struct TodoRow<Content: View>: View {
       .accessibilityLabel("Mark done: \(title)")
       Button(action: onOpen) {
         content(checked)
-          .padding(.leading, -Theme.Space.x12)
           .opacity(checked ? 0.6 : 1)
       }
       .buttonStyle(PressStyle())
     }
+    // A row that leaves the screen still finishes the tick it started.
+    .onDisappear { pending?.cancel() }
   }
 
   private func tick() {
-    guard !checked else { return }
+    guard !checked, pending == nil else { return }
     TickCue.done()
     withAnimation(reduceMotion ? .easeOut(duration: Theme.Motion.quick) : Theme.Motion.pop(Theme.Motion.move)) {
       checked = true
     }
-    Task {
+    pending = Task {
+      // A cancelled sleep ends early, so onCheck still fires exactly once.
       try? await Task.sleep(nanoseconds: 600_000_000)
       withAnimation(Theme.Motion.present) { onCheck() }
       // A repeating task stays in the list for its next time: clear its box again.
       try? await Task.sleep(nanoseconds: 500_000_000)
-      checked = false
+      if !Task.isCancelled { checked = false }
+      pending = nil
     }
   }
 }

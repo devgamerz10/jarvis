@@ -9,6 +9,7 @@ struct IdeasScreen: View {
   @ObservedObject var store: IdeaStore
 
   @State private var editing: Idea?
+  @State private var pendingDelete: Idea?
   @State private var draft = ""
   @State private var showDone = false
   @FocusState private var fieldFocused: Bool
@@ -25,6 +26,19 @@ struct IdeasScreen: View {
         onSave: { store.edit(idea.id, text: $0) },
         onDelete: { store.delete(idea.id) })
     }
+    // A full swipe must not delete at once.
+    .alert("Delete this idea?", isPresented: deleteAsked, presenting: pendingDelete) { idea in
+      Button("Delete", role: .destructive) { store.delete(idea.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("This cannot be undone.")
+    }
+  }
+
+  private var deleteAsked: Binding<Bool> {
+    Binding(
+      get: { pendingDelete != nil },
+      set: { if !$0 { pendingDelete = nil } })
   }
 
   private var open: [Idea] {
@@ -71,10 +85,12 @@ struct IdeasScreen: View {
           }
           .tint(Theme.good)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-          Button(role: .destructive) { store.delete(idea.id) } label: {
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+          // No destructive role: the row must stay until the delete is confirmed.
+          Button { pendingDelete = idea } label: {
             Label("Delete", systemImage: "trash")
           }
+          .tint(.red)
         }
         .accessibilityHint("Opens the editor. Swipe right to mark done, left to delete.")
       }
@@ -96,10 +112,11 @@ struct IdeasScreen: View {
               }
               .tint(Theme.accent)
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-              Button(role: .destructive) { store.delete(idea.id) } label: {
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+              Button { pendingDelete = idea } label: {
                 Label("Delete", systemImage: "trash")
               }
+              .tint(.red)
             }
             .accessibilityHint("Opens the editor. Swipe right to reopen, left to delete.")
           }
@@ -237,7 +254,7 @@ private struct IdeaCard: View {
   var body: some View {
     HStack(alignment: .top, spacing: Theme.Space.x12) {
       VStack(alignment: .leading, spacing: Theme.Space.x10) {
-        Text("Added " + Format.dayTime(idea.createdAt, now: now))
+        Text("Added " + Format.day(idea.createdAt, now: now) + ", " + Format.time(idea.createdAt))
           .textRole(.meta)
           .foregroundStyle(Theme.muted)
         Text(Format.capitalized(idea.text))
@@ -269,6 +286,8 @@ private struct IdeaEditor: View {
   let onDelete: () -> Void
 
   @State private var text: String
+  @State private var askDelete = false
+  @FocusState private var focused: Bool
   @Environment(\.dismiss) private var dismiss
 
   init(idea: Idea, onSave: @escaping (String) -> Void, onDelete: @escaping () -> Void) {
@@ -286,12 +305,10 @@ private struct IdeaEditor: View {
       Form {
         Section("Idea") {
           TextField("Idea", text: $text, axis: .vertical)
+            .focused($focused)
         }
         Section {
-          Button("Delete", role: .destructive) {
-            onDelete()
-            dismiss()
-          }
+          Button("Delete", role: .destructive) { askDelete = true }
         }
       }
       .scrollContentBackground(.hidden)
@@ -309,6 +326,19 @@ private struct IdeaEditor: View {
           }
           .disabled(trimmed.isEmpty)
         }
+        ToolbarItemGroup(placement: .keyboard) {
+          Spacer()
+          Button("Done") { focused = false }
+        }
+      }
+      .alert("Delete this idea?", isPresented: $askDelete) {
+        Button("Delete", role: .destructive) {
+          onDelete()
+          dismiss()
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("This cannot be undone.")
       }
     }
     .tint(Theme.accent)

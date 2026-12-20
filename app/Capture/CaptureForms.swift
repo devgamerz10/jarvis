@@ -34,7 +34,7 @@ struct CardPanel: View {
       }
       CaptureDivider()
       CaptureRow(label: "Address") {
-        CaptureTextField(label: "Address", text: $form.address, content: .fullStreetAddress, capitalization: .words)
+        CaptureTextField(label: "Address", text: $form.address, content: .fullStreetAddress, capitalization: .words, wraps: true)
       }
     }
     .padding(.vertical, Theme.Space.x6)

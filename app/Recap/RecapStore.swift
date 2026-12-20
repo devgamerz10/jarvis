@@ -19,8 +19,26 @@ final class RecapStore: ObservableObject {
   @Published private(set) var recordingTitle: String?
   /// The saved recap whose summary is being written, if any.
   @Published private(set) var summarisingID: UUID?
+  /// The language the next meeting is transcribed in, kept between launches.
+  @Published var language = RecapLanguage.remembered {
+    didSet { RecapLanguage.remembered = language }
+  }
+  /// True while the Gujarati files download, before a Gujarati recording begins.
+  @Published private(set) var isPreparing: Bool = false
+
+  /// False while something else still needs the audio session (a conversation
+  /// listening, a brief speaking), so stopping a meeting leaves it open.
+  var mayCloseSession: @MainActor () -> Bool = { true } {
+    didSet {
+      recorder.mayCloseSession = mayCloseSession
+      gujarati.mayCloseSession = mayCloseSession
+    }
+  }
 
   private let recorder = RecapRecorder()
+  private let gujarati = GujaratiRecorder()
+  /// The language of the meeting being recorded now.
+  private var recordingLanguage = RecapLanguage.english
   private let recapper = Recapper()
   private let file = JSONFile<Recap>(name: "recaps")
   private(set) var isStarting = false
@@ -28,11 +46,14 @@ final class RecapStore: ObservableObject {
 
   init() {
     recaps = file.load().sorted { $0.startedAt > $1.startedAt }
-    recorder.$isRecording.assign(to: &$isRecording)
-    recorder.$elapsed.assign(to: &$elapsed)
-    recorder.$transcript.assign(to: &$liveTranscript)
-    recorder.$inputName.assign(to: &$inputName)
-    recorder.$isWaitingForMicrophone.assign(to: &$isWaitingForMicrophone)
+    // Only one recorder runs at a time, so whichever speaks last is the live one.
+    recorder.$isRecording.merge(with: gujarati.$isRecording).assign(to: &$isRecording)
+    recorder.$elapsed.merge(with: gujarati.$elapsed).assign(to: &$elapsed)
+    recorder.$transcript.merge(with: gujarati.$transcript).assign(to: &$liveTranscript)
+    recorder.$inputName.merge(with: gujarati.$inputName).assign(to: &$inputName)
+    recorder.$isWaitingForMicrophone.merge(with: gujarati.$isWaitingForMicrophone)
+      .assign(to: &$isWaitingForMicrophone)
+    gujarati.$isPreparing.assign(to: &$isPreparing)
   }
 
   // MARK: - Voice
@@ -55,11 +76,20 @@ final class RecapStore: ObservableObject {
     if isSaving { return RecapPhrases.stillSaving }
     isStarting = true
     defer { isStarting = false }
+    let chosen = language
     do {
-      try await recorder.start()
+      switch chosen {
+      case .english: try await recorder.start()
+      case .gujarati: try await gujarati.start()
+      }
+    } catch GujaratiListeningError.unsupported {
+      return GujaratiPhrases.unsupported
+    } catch GujaratiListeningError.filesFailed {
+      return GujaratiPhrases.filesFailed
     } catch {
       return RecapPhrases.noMicrophone
     }
+    recordingLanguage = chosen
     let cleaned = title?.trimmingCharacters(in: .whitespacesAndNewlines)
     recordingTitle = (cleaned?.isEmpty ?? true) ? nil : cleaned
     startedAt = Date()
@@ -76,13 +106,22 @@ final class RecapStore: ObservableObject {
     defer { isSaving = false }
 
     let endedAt = Date()
-    let transcript = await recorder.stop().trimmingCharacters(in: .whitespacesAndNewlines)
+    let heard = recordingLanguage == .gujarati ? await gujarati.stop() : await recorder.stop()
+    let transcript = heard.trimmingCharacters(in: .whitespacesAndNewlines)
     let began = startedAt ?? endedAt
     let title = recordingTitle ?? RecapTitle.fallback(startedAt: began, calendar: .current)
     startedAt = nil
     recordingTitle = nil
 
     guard !transcript.isEmpty else { return RecapPhrases.nothingHeard }
+
+    // The on-device model cannot read Gujarati: keep the transcript and say so.
+    if recordingLanguage == .gujarati {
+      insert(Recap(
+        title: title, startedAt: began, endedAt: endedAt, transcript: transcript,
+        note: GujaratiPhrases.noSummary))
+      return GujaratiPhrases.saved
+    }
 
     // Save the transcript first, so it survives even if summarising is cut short.
     var recap = Recap(
@@ -114,10 +153,12 @@ final class RecapStore: ObservableObject {
   /// Lets go of the microphone briefly (while Jarvis listens for a command).
   func holdMicrophone() {
     recorder.hold()
+    gujarati.hold()
   }
 
   func resumeMicrophone() {
     recorder.resume()
+    gujarati.resume()
   }
 
   // MARK: - Editing

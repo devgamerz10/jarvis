@@ -7,6 +7,7 @@ struct NotesScreen: View {
   @ObservedObject var store: ItemStore
 
   @State private var editing: Item?
+  @State private var pendingDelete: Item?
 
   var body: some View {
     TimelineView(.everyMinute) { context in
@@ -19,6 +20,19 @@ struct NotesScreen: View {
         onSave: { store.update($0) },
         onDelete: { store.remove(item.id) })
     }
+    // A full swipe must not delete at once.
+    .alert("Delete this note?", isPresented: deleteAsked, presenting: pendingDelete) { note in
+      Button("Delete", role: .destructive) { store.remove(note.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("This cannot be undone.")
+    }
+  }
+
+  private var deleteAsked: Binding<Bool> {
+    Binding(
+      get: { pendingDelete != nil },
+      set: { if !$0 { pendingDelete = nil } })
   }
 
   private var notes: [Item] {
@@ -61,10 +75,12 @@ struct NotesScreen: View {
           }
           .buttonStyle(PressStyle())
           .bareRow(below: Theme.Space.x16)
-          .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) { store.remove(note.id) } label: {
+          .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // No destructive role: the row must stay until the delete is confirmed.
+            Button { pendingDelete = note } label: {
               Label("Delete", systemImage: "trash")
             }
+            .tint(.red)
           }
           .accessibilityHint("Opens the editor. Swipe to delete.")
         }

@@ -15,6 +15,7 @@ struct TodayScreen: View {
 
   @State private var editing: Item?
   @State private var showHistory = false
+  @State private var pendingDelete: Item?
 
   var body: some View {
     TimelineView(.everyMinute) { context in
@@ -26,6 +27,13 @@ struct TodayScreen: View {
         item: item,
         onSave: { store.update($0) },
         onDelete: { store.remove(item.id) })
+    }
+    // An alert in the middle of the screen: a full swipe must not delete at once.
+    .alert("Delete this item?", isPresented: deleteAsked, presenting: pendingDelete) { item in
+      Button("Delete", role: .destructive) { store.remove(item.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { item in
+      Text("\u{201C}\(Format.capitalized(item.title))\u{201D} cannot be brought back.")
     }
   }
 
@@ -79,7 +87,7 @@ struct TodayScreen: View {
         }
         .cardRow(CardPart.of(index: index + 1, count: count))
         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneAndSnooze(item) }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) { delete(item) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { delete(item) }
         .accessibilityHint("Opens the editor. Swipe for done, snooze or delete.")
       }
     }
@@ -104,7 +112,7 @@ struct TodayScreen: View {
         }
         .cardRow(CardPart.of(index: index + 1, count: count))
         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneAndSnooze(item) }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) { delete(item) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { delete(item) }
         .accessibilityHint("Opens the editor. Swipe for done, snooze or delete.")
       }
     }
@@ -139,12 +147,11 @@ struct TodayScreen: View {
           .accessibilityLabel("Mark not done: \(item.title)")
           Button { editing = item } label: {
             DoneRow(item: item, now: summary.now)
-              .padding(.leading, -Theme.Space.x12)
           }
           .buttonStyle(PressStyle())
         }
         .cardRow(CardPart.of(index: index + 1, count: count))
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) { delete(item) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { delete(item) }
         .accessibilityHint("Opens the editor. Swipe to delete.")
       }
     }
@@ -189,13 +196,21 @@ struct TodayScreen: View {
     .tint(Theme.Blue.mid)
   }
 
+  /// No destructive role: the row must stay until the delete is confirmed.
   private func delete(_ item: Item) -> some View {
-    Button(role: .destructive) { store.remove(item.id) } label: {
+    Button { pendingDelete = item } label: {
       Label("Delete", systemImage: "trash")
     }
+    .tint(.red)
   }
 
   // MARK: Helpers
+
+  private var deleteAsked: Binding<Bool> {
+    Binding(
+      get: { pendingDelete != nil },
+      set: { if !$0 { pendingDelete = nil } })
+  }
 
   private func mood(_ summary: DaySummary) -> MascotMood {
     if !summary.overdue.isEmpty { return .oops }

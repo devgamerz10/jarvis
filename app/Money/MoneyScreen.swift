@@ -37,6 +37,7 @@ struct MoneyScreen: View {
 
   @State private var editing: MoneyEditTarget?
   @State private var budgeting: MoneyBudgetTarget?
+  @State private var pendingDelete: MoneyEntry?
 
   var body: some View {
     TimelineView(.everyMinute) { context in
@@ -49,6 +50,19 @@ struct MoneyScreen: View {
     .sheet(item: $budgeting) { target in
       budgetEditor(target)
     }
+    // A full swipe must not delete at once.
+    .alert("Delete this entry?", isPresented: deleteAsked, presenting: pendingDelete) { entry in
+      Button("Delete", role: .destructive) { store.delete(entry.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("This cannot be undone.")
+    }
+  }
+
+  private var deleteAsked: Binding<Bool> {
+    Binding(
+      get: { pendingDelete != nil },
+      set: { if !$0 { pendingDelete = nil } })
   }
 
   private func content(now: Date) -> some View {
@@ -120,10 +134,12 @@ struct MoneyScreen: View {
         }
         .buttonStyle(PressStyle())
         .cardRow(CardPart.of(index: index + 1, count: count), below: Theme.Space.x16)
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-          Button(role: .destructive) { store.delete(entry.id) } label: {
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+          // No destructive role: the row must stay until the delete is confirmed.
+          Button { pendingDelete = entry } label: {
             Label("Delete", systemImage: "trash")
           }
+          .tint(.red)
         }
         .accessibilityHint("Opens the editor. Swipe to delete.")
       }

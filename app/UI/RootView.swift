@@ -143,7 +143,7 @@ struct RootView: View {
   }
 
   /// Shows Listening as soon as a conversation starts, and hides it a few
-  /// seconds after it returns to idle. A new phase cancels the wait.
+  /// seconds after it returns to idle, unless the outcome needs reading. A new phase cancels the wait.
   private func follow(_ phase: Conversation.Phase) async {
     if phase != .idle {
       if !showListening {
@@ -152,9 +152,18 @@ struct RootView: View {
       return
     }
     guard showListening else { return }
+    // A question, choice, answer or refusal has something to read or tap: the user closes it.
+    if needsReading(conversation.lastOutcome) { return }
     try? await Task.sleep(nanoseconds: UInt64(Theme.Motion.listeningLinger * 1_000_000_000))
     if Task.isCancelled { return }
     hideListening()
+  }
+
+  private func needsReading(_ outcome: Outcome?) -> Bool {
+    switch outcome {
+    case .askBack, .choose, .answer, .refuse: return true
+    default: return false
+    }
   }
 
   private func hideListening() {

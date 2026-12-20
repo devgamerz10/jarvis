@@ -8,6 +8,7 @@ struct HistoryScreen: View {
   @ObservedObject var store: ItemStore
 
   @State private var editing: Item?
+  @State private var pendingDelete: Item?
   @Environment(\.dismiss) private var dismiss
 
   private static let days = 7
@@ -24,6 +25,19 @@ struct HistoryScreen: View {
         onSave: { store.update($0) },
         onDelete: { store.remove(item.id) })
     }
+    // A full swipe must not delete at once.
+    .alert("Delete this item?", isPresented: deleteAsked, presenting: pendingDelete) { item in
+      Button("Delete", role: .destructive) { store.remove(item.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("This cannot be undone.")
+    }
+  }
+
+  private var deleteAsked: Binding<Bool> {
+    Binding(
+      get: { pendingDelete != nil },
+      set: { if !$0 { pendingDelete = nil } })
   }
 
   private func done(now: Date) -> [Item] {
@@ -77,10 +91,12 @@ struct HistoryScreen: View {
           }
           .buttonStyle(PressStyle())
           .cardRow(CardPart.of(index: index, count: items.count))
-          .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) { store.remove(item.id) } label: {
+          .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // No destructive role: the row must stay until the delete is confirmed.
+            Button { pendingDelete = item } label: {
               Label("Delete", systemImage: "trash")
             }
+            .tint(.red)
           }
           .accessibilityHint("Opens the editor. Swipe to delete.")
         }
