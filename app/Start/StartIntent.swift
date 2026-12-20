@@ -59,9 +59,9 @@ extension StartIntent {
   fileprivate static func microphoneOpens() async -> Bool {
     // A conversation or a meeting already has it.
     if AppRuntime.shared.conversation.phase != .idle || AppRuntime.shared.recaps.isRecording { return true }
-    for attempt in 0..<4 {
+    for attempt in 0..<10 {
       if (try? VoiceSession.open()) != nil { return true }
-      if attempt < 3 { try? await Task.sleep(nanoseconds: 350_000_000) }
+      if attempt < 9 { try? await Task.sleep(nanoseconds: 120_000_000) }
     }
     return false
   }

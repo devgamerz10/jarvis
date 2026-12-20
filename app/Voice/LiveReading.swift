@@ -14,8 +14,14 @@ final class LiveReading {
   private(set) var isGujarati: Bool?
   /// The Gujarati words so far.
   private(set) var text = ""
-  private var checks = 0
+  /// How much speech the language was judged on. Under four seconds the judgement is
+  /// not safe yet, so it is made again as more is said.
+  private var judgedOn = 0
+  private static let sure = rate * 4
   private var readUpTo = 0
+  /// How much speech `text` covers.
+  private var textCovers = 0
+  private var reading: Task<Void, Never>?
   private var busy = false
   private var closed = false
 
@@ -31,35 +37,41 @@ final class LiveReading {
   func follow(count: Int, audio: () -> [Float]) {
     guard !busy, !closed, count >= Self.rate * 3 / 2, count - readUpTo >= Self.rate * 7 / 10 else { return }
     // Nothing more to do for English: the recogniser shows those words itself.
-    if isGujarati == false, checks >= 2 { return }
+    if isGujarati == false, judgedOn >= Self.sure { return }
     busy = true
     readUpTo = count
     let samples = audio()
-    Task {
-      // A second look with more speech, because the first one had very little.
-      if checks < 2 {
-        let indian = await IndicHearing.shared.soundsIndian(samples)
-        isGujarati = indian
-        checks += 1
-      }
+    reading = Task {
+      await judge(samples)
       if isGujarati == true {
         let words = await IndicHearing.shared.transcribe(samples)
-        if !closed, !words.isEmpty { text = words }
+        if !words.isEmpty {
+          text = words
+          textCovers = samples.count
+        }
       }
       busy = false
     }
   }
 
+  private func judge(_ samples: [Float]) async {
+    guard isGujarati == nil || judgedOn < Self.sure else { return }
+    isGujarati = await IndicHearing.shared.soundsGujarati(samples)
+    judgedOn = samples.count
+  }
+
   /// The whole sentence once he has stopped: Gujarati words, or nil for English.
-  func finish(_ samples: [Float]) async -> String? {
+  /// `spoken` is how many of the samples came before he went quiet.
+  func finish(_ samples: [Float], spoken: Int) async -> String? {
     close()
+    await reading?.value
     guard samples.count > Self.rate / 2 else { return nil }
-    if isGujarati == nil || checks < 2 {
-      isGujarati = await IndicHearing.shared.soundsIndian(samples)
-    }
+    if judgedOn < samples.count { await judge(samples) }
     let gujarati = isGujarati == true
     UserDefaults.standard.set(gujarati, forKey: Self.lastKey)
     guard gujarati else { return nil }
+    // The last reading already heard everything he said: no need to read it again.
+    if !text.isEmpty, textCovers >= spoken + Self.rate / 5 { return text }
     let words = await IndicHearing.shared.transcribe(samples)
     return words.isEmpty ? nil : words
   }

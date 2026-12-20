@@ -79,6 +79,13 @@ final class Listener: ObservableObject {
   private(set) var live: LiveReading?
   /// When he stopped speaking, as near as the microphone can tell.
   private(set) var quietSince = Date()
+  /// How long the microphone took to open, for Status.
+  private(set) var openedIn: Double = 0
+  /// Quieter than this is a pause. Below the level that counts as speech, so a soft
+  /// word at the end of a sentence is not taken for silence.
+  private static let pauseLevel = 0.33
+  /// A Gujarati sentence is over after this much real quiet.
+  private static let gujaratiPause: Double = 1.0
 
   /// Reads whether the glasses are available as a microphone without opening it,
   /// so the screens are right before the first conversation. The category is set
@@ -121,6 +128,8 @@ final class Listener: ObservableObject {
     defer { live?.close() }
     var loudTicks = 0
     var lastLoud = Date()
+    var lastSound = Date()
+    let asked = Date()
     guard await VoiceSession.permissionsGranted() else { throw ListenerError.notAllowed }
     guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
       recognizer.supportsOnDeviceRecognition
@@ -145,7 +154,10 @@ final class Listener: ObservableObject {
         run.setMuted(micPaused)
         inputName = route.name
         isBluetooth = route.isBluetooth
-        if !reopened { onReady?() }
+        if !reopened {
+          openedIn = Date().timeIntervalSince(asked)
+          onReady?()
+        }
       } catch {
         run.cancel()
         current = nil
@@ -154,7 +166,7 @@ final class Listener: ObservableObject {
         // Started from the Action Button, iOS can refuse the microphone for the first
         // moment, until the Live Activity is up. Wait a little and try again.
         openFailures += 1
-        if openFailures > 8 || stopRequested || Task.isCancelled {
+        if openFailures > 20 || stopRequested || Task.isCancelled {
           // Words already heard are worth more than an error.
           if !kept.isEmpty && !stopRequested && !Task.isCancelled {
             partial = kept
@@ -162,7 +174,7 @@ final class Listener: ObservableObject {
           }
           throw ListenerError.lostMicrophone
         }
-        try? await Task.sleep(nanoseconds: 500_000_000)
+        try? await Task.sleep(nanoseconds: 200_000_000)
         continue
       }
 
@@ -190,6 +202,7 @@ final class Listener: ObservableObject {
           loudTicks += 1
           lastLoud = now
         }
+        if micPaused || snap.level > Self.pauseLevel { lastSound = now }
         if snap.text != lastText {
           lastText = snap.text
           lastChange = now
@@ -217,6 +230,10 @@ final class Listener: ObservableObject {
         let stillSpeaking = keepAudio && loudTicks >= 3 && now.timeIntervalSince(lastLoud) < silenceSeconds
         if (snap.isFinal || snap.failed) && !stillSpeaking { break }
         let heardSomething = !Self.join(kept, lastText).isEmpty || !lastLive.isEmpty
+        // Gujarati words reach the screen a moment after they are said, so waiting for them
+        // to stop changing waits too long. The microphone itself says when he has stopped.
+        if live?.isGujarati == true, !lastLive.isEmpty, loudTicks >= 5,
+          now.timeIntervalSince(lastSound) >= Self.gujaratiPause { break }
         // In a noisy room the quiet never comes, so words that stopped long ago end it too.
         let wordsStopped = now.timeIntervalSince(lastChange)
         if heardSomething && wordsStopped >= silenceSeconds && (!stillSpeaking || wordsStopped >= 4) { break }
@@ -250,7 +267,7 @@ final class Listener: ObservableObject {
         continue
       }
 
-      quietSince = loudTicks > 0 ? lastLoud : lastChange
+      quietSince = loudTicks > 0 ? lastSound : lastChange
       // Let the recogniser deliver its final text, never past maxSeconds + 2. Gujarati has
       // its own reading, so there is nothing to wait for.
       run.finishAudio()

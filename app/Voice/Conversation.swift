@@ -414,6 +414,7 @@ final class Conversation: ObservableObject {
       let ready: (() -> Void)? = cue == .ding ? { [readyCue] in readyCue.play() } : nil
       cue = .spoken
       let heard = try await listener.listen(onReady: ready)
+      let stopped = Date()
       guard !Task.isCancelled else { return nil }
       let text = WordFixStore.shared.apply(heard)
       if !isAnswer {
@@ -425,11 +426,15 @@ final class Conversation: ObservableObject {
         if live.isGujarati == true, !isAnswer { lastHeard = WordFixStore.shared.apply(live.text) }
         phase = .thinking
         mood = .think
-        let gujarati = await live.finish(listener.lastAudio).map { WordFixStore.shared.apply($0) }
+        let quiet = Int(max(0, stopped.timeIntervalSince(listener.quietSince)) * UtteranceAudio.rate)
+        let audio = listener.lastAudio
+        let gujarati = await live.finish(audio, spoken: audio.count - quiet).map { WordFixStore.shared.apply($0) }
         guard !Task.isCancelled else { return nil }
         if isAnswer { return gujarati ?? text }
         lastHeard = gujarati ?? text
-        Self.lastTiming = String(format: "Words ready %.1f s after you stopped", Date().timeIntervalSince(listener.quietSince))
+        Self.lastTiming = String(
+          format: "Microphone open in %.1f s, words ready %.1f s after you stopped, heard as %@",
+          listener.openedIn, Date().timeIntervalSince(listener.quietSince), gujarati == nil ? "English" : "Gujarati")
         return gujarati ?? text
       }
       return text
