@@ -270,6 +270,10 @@ public enum Prep: Sendable {
         return name.allSatisfy { heard($0, in: recap.transcript) }
     }
 
+    private static func tokens(_ text: String) -> Set<String> {
+        Set(text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted))
+    }
+
     /// The word as a whole word of the transcript, found without copying the transcript:
     /// this runs while the Today screen draws.
     private static func heard(_ word: String, in text: String) -> Bool {
