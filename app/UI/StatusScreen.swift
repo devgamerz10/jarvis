@@ -118,24 +118,50 @@ struct StatusScreen: View {
           .onChange(of: naturalVoice) { _, on in if on { NeuralVoice.shared.prepare() } }
       }
       if naturalVoice {
-        SettingRow(title: "Voice", detail: "Tap Hear to try it") {
-          HStack(spacing: Theme.Space.x8) {
-            Picker("Voice", selection: $voiceIndex) {
-              ForEach(NeuralVoice.voices.indices, id: \.self) { index in
-                Text(verbatim: NeuralVoice.voices[index]).tag(index)
+        // Its own layout: a menu's label wraps badly inside the narrow control column.
+        HStack(spacing: Theme.Space.x12) {
+          Menu {
+            ForEach(NeuralVoice.voices.indices, id: \.self) { index in
+              Button(NeuralVoice.voices[index]) { voiceIndex = index }
+            }
+          } label: {
+            HStack(spacing: Theme.Space.x8) {
+              VStack(alignment: .leading, spacing: Theme.Space.x4) {
+                Text("Voice")
+                  .textRole(.rowTitle)
+                  .foregroundStyle(Theme.text)
+                Text(verbatim: NeuralVoice.voices[voiceIndex])
+                  .textRole(.meta)
+                  .foregroundStyle(Theme.muted)
+                  .lineLimit(1)
               }
+              Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: Theme.Size.controlIcon - 4, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .accessibilityHidden(true)
+              Spacer(minLength: 0)
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .tint(Theme.text)
-            Button("Hear") {
-              Task { await AppRuntime.shared.speaker.say("Good evening. I am Jarvis. Your next meeting is at four.", playbackOnly: true) }
-            }
-            .textRole(.rowTitle)
-            .foregroundStyle(Theme.accent)
             .frame(minHeight: Theme.Size.touch)
+            .contentShape(Rectangle())
           }
+          .accessibilityLabel("Voice, \(NeuralVoice.voices[voiceIndex])")
+          Button {
+            Task {
+              await AppRuntime.shared.speaker.say(
+                "Good evening. I am Jarvis. Your next meeting is at four.", playbackOnly: true)
+            }
+          } label: {
+            Label("Hear", systemImage: "speaker.wave.2.fill")
+              .textRole(.rowTitle)
+              .foregroundStyle(Theme.accent)
+              .padding(.horizontal, Theme.Space.x12)
+              .frame(minHeight: Theme.Size.touch)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(PressStyle())
         }
+        .padding(.vertical, Theme.Space.x8)
+        .overlay(alignment: .top) { RowDivider(hidden: false) }
       }
       SettingRow(title: "Morning brief at 8:00 AM", detail: "The day's reminders on the Lock Screen") {
         Toggle("Morning brief at 8:00 AM", isOn: $morningBrief)
