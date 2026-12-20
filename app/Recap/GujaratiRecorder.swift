@@ -1,25 +1,23 @@
-// Long on-device transcription of a Gujarati meeting. The older recogniser has
-// no Gujarati, so this uses SpeechAnalyzer with SpeechTranscriber. One analyzer
-// lasts as long as one microphone opening: when the route changes, or Jarvis
-// borrows the microphone, its words are kept and a fresh analyzer starts on the
-// next opening. Audio is never written to disk: buffers go straight from the
-// tap to the analyzer.
+// Long on-device transcription of a Gujarati meeting, with AI4Bharat's
+// IndicConformer (see IndicHearing). The model reads finished stretches of speech,
+// so the microphone's audio is gathered and cut at a pause every few seconds, and
+// each passage is transcribed in turn while the meeting goes on. Audio is never
+// written to disk: it lives in memory until its passage has been read.
 
 import AVFoundation
 import Combine
 import Foundation
-import Speech
 
 enum GujaratiListeningError: Error {
-  /// The transcriber does not list Gujarati on this iPhone.
+  /// Gujarati listening cannot run on this iPhone.
   case unsupported
-  /// Apple's Gujarati files could not be downloaded.
+  /// The Gujarati model could not be downloaded.
   case filesFailed
 }
 
 @MainActor
 final class GujaratiRecorder: ObservableObject {
-  /// Everything heard so far, including the words still being worked out.
+  /// Everything transcribed so far. The newest words follow a few seconds behind.
   @Published private(set) var transcript: String = ""
   @Published private(set) var isRecording: Bool = false
   /// Whole seconds since recording began.
@@ -28,40 +26,47 @@ final class GujaratiRecorder: ObservableObject {
   @Published private(set) var isBluetooth: Bool = false
   /// True while the microphone is gone (a call, a dropped route) and being reopened.
   @Published private(set) var isWaitingForMicrophone: Bool = false
-  /// True while Apple's Gujarati files download, which can take a minute the first time.
+  /// True while the Gujarati model downloads, which can take a minute the first time.
   @Published private(set) var isPreparing: Bool = false
 
   /// False while something else still needs the audio session, so stopping leaves it open.
   var mayCloseSession: @MainActor () -> Bool = { true }
 
-  private var kept = ""  // text of the openings that have finished
+  private let hearing = IndicHearing.shared
   private var current: GujaratiRun?
   private var loop: Task<Void, Never>?
+  /// The passages being transcribed, one after another, so their text stays in order.
+  private var reading: Task<Void, Never>?
   private var stopRequested = false
   private var held = false
   private var reopenOnGlasses = true
   private var began = Date()
 
-  /// Gets the Gujarati files if needed, opens the microphone and starts transcribing.
+  /// Gets the Gujarati model if needed, opens the microphone and starts transcribing.
   func start() async throws {
     guard !isRecording else { return }
     guard await VoiceSession.permissionsGranted() else { throw ListenerError.notAllowed }
-    let supported = await SpeechTranscriber.supportedLocales
-    guard let locale = supported.first(where: { $0.language.languageCode?.identifier == "gu" })
-    else { throw GujaratiListeningError.unsupported }
-    try await installFiles(for: locale)
+    if !hearing.filesPresent {
+      isPreparing = true
+      defer { isPreparing = false }
+      do {
+        try await hearing.fetchFiles()
+      } catch {
+        throw GujaratiListeningError.filesFailed
+      }
+    }
+    guard await hearing.load() else { throw GujaratiListeningError.filesFailed }
 
-    let run = GujaratiRun(locale: locale)
+    let run = GujaratiRun()
     do {
-      let route = try await run.open(preferGlasses: true)
+      let route = try run.open(preferGlasses: true)
       inputName = route.name
       isBluetooth = route.isBluetooth
     } catch {
-      run.discard()
+      run.stopAudio()
       throw ListenerError.lostMicrophone
     }
 
-    kept = ""
     transcript = ""
     elapsed = 0
     stopRequested = false
@@ -69,19 +74,22 @@ final class GujaratiRecorder: ObservableObject {
     reopenOnGlasses = true
     isWaitingForMicrophone = false
     began = Date()
+    reading = nil
     current = run
     isRecording = true
     loop = Task { [weak self] in
-      await self?.watch(locale: locale)
+      await self?.watch()
     }
   }
 
-  /// Stops, waits briefly for the last words, and returns the whole transcript.
+  /// Stops, reads the last passage, and returns the whole transcript.
   func stop() async -> String {
     guard isRecording else { return transcript }
     stopRequested = true
     await loop?.value
     loop = nil
+    await reading?.value
+    reading = nil
     isRecording = false
     isWaitingForMicrophone = false
     if mayCloseSession() { VoiceSession.close() }
@@ -95,7 +103,6 @@ final class GujaratiRecorder: ObservableObject {
     held = true
     // The glasses are still there after a hold, unlike after a dropped route.
     reopenOnGlasses = true
-    // The microphone goes at once; the loop collects the last words.
     current?.stopAudio()
   }
 
@@ -105,70 +112,63 @@ final class GujaratiRecorder: ObservableObject {
 
   // MARK: - The watching loop
 
-  private func watch(locale: Locale) async {
+  private func watch() async {
     while !stopRequested {
       try? await Task.sleep(nanoseconds: 200_000_000)
       if stopRequested { break }
       tick()
       if held {
-        await closeCurrent()
+        closeCurrent()
         continue
       }
 
       guard let run = current else {
-        // No microphone: open whatever input is there now, with a fresh analyzer.
-        let fresh = GujaratiRun(locale: locale)
+        // No microphone: open whatever input is there now.
+        let fresh = GujaratiRun()
         do {
-          let route = try await fresh.open(preferGlasses: reopenOnGlasses)
+          let route = try fresh.open(preferGlasses: reopenOnGlasses)
           inputName = route.name
           isBluetooth = route.isBluetooth
           isWaitingForMicrophone = false
           current = fresh
         } catch {
-          fresh.discard()
+          fresh.stopAudio()
           isWaitingForMicrophone = true
           try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
         continue
       }
 
-      let snap = run.snapshot
-      let live = Self.join(kept, snap.text)
-      if live != transcript { transcript = live }
-
-      if snap.interrupted || snap.ended {
-        // The microphone or the transcriber went away: keep the words and open again,
-        // on whatever is left rather than the glasses that may have just dropped.
-        await closeCurrent()
+      if let passage = run.heard.takePassage(everything: false) { read(passage) }
+      if run.isInterrupted {
+        // The microphone went away: keep what was said and open again, on whatever is
+        // left rather than the glasses that may have just dropped.
+        closeCurrent()
         reopenOnGlasses = false
         isWaitingForMicrophone = true
-        // A transcriber that ends by itself may do so at once every time; do not spin.
-        if snap.ended { try? await Task.sleep(nanoseconds: 1_000_000_000) }
       }
     }
 
-    await closeCurrent()
+    closeCurrent()
     tick()
   }
 
-  /// Ends the current opening and keeps its words.
-  private func closeCurrent() async {
+  /// Ends the current opening and sends what is left of it to be read.
+  private func closeCurrent() {
     guard let run = current else { return }
     current = nil
-    kept = Self.join(kept, await run.finish())
-    transcript = kept
+    run.stopAudio()
+    if let passage = run.heard.takePassage(everything: true) { read(passage) }
   }
 
-  private func installFiles(for locale: Locale) async throws {
-    do {
-      let module = GujaratiRun.transcriber(for: locale)
-      guard let request = try await AssetInventory.assetInstallationRequest(supporting: [module])
-      else { return }
-      isPreparing = true
-      defer { isPreparing = false }
-      try await request.downloadAndInstall()
-    } catch {
-      throw GujaratiListeningError.filesFailed
+  /// Transcribes the passage after the ones before it, and adds its words.
+  private func read(_ passage: [Float]) {
+    let earlier = reading
+    reading = Task { [weak self, hearing] in
+      await earlier?.value
+      let text = await hearing.transcribe(passage)
+      guard let self, !text.isEmpty else { return }
+      self.transcript = self.transcript.isEmpty ? text : self.transcript + " " + text
     }
   }
 
@@ -176,81 +176,32 @@ final class GujaratiRecorder: ObservableObject {
     let seconds = Date().timeIntervalSince(began).rounded(.down)
     if seconds != elapsed { elapsed = seconds }
   }
-
-  private static func join(_ first: String, _ second: String) -> String {
-    let a = first.trimmingCharacters(in: .whitespacesAndNewlines)
-    let b = second.trimmingCharacters(in: .whitespacesAndNewlines)
-    if a.isEmpty { return b }
-    if b.isEmpty { return a }
-    return a + " " + b
-  }
 }
 
-/// One microphone opening: the engine, its tap and route watching, and the
-/// analyzer the tap feeds. Everything the audio, notification and results
-/// threads touch lives in `GujaratiHeard`, behind its lock.
+/// One microphone opening: the engine, its tap and route watching. The audio
+/// thread writes into `heard`, which has its own lock.
 @MainActor
 private final class GujaratiRun {
-  /// The longest `finish()` waits for the last words.
-  private static let lastWordsCeiling: TimeInterval = 4
-
-  static func transcriber(for locale: Locale) -> SpeechTranscriber {
-    SpeechTranscriber(
-      locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
-  }
-
+  let heard = GujaratiHeard()
   private let engine = AVAudioEngine()
-  private let transcriber: SpeechTranscriber
-  private let analyzer: SpeechAnalyzer
-  private let input: AsyncStream<AnalyzerInput>
-  private let feed: AsyncStream<AnalyzerInput>.Continuation
-  private let heard = GujaratiHeard()
-  private var reader: Task<Void, Never>?
   private var tapInstalled = false
   private var audioEnded = false
   private var observers: [NSObjectProtocol] = []
 
-  init(locale: Locale) {
-    let transcriber = Self.transcriber(for: locale)
-    self.transcriber = transcriber
-    analyzer = SpeechAnalyzer(modules: [transcriber])
-    let pipe = AsyncStream<AnalyzerInput>.makeStream()
-    input = pipe.stream
-    feed = pipe.continuation
+  var isInterrupted: Bool {
+    heard.interrupted || (tapInstalled && !audioEnded && !engine.isRunning)
   }
 
-  var snapshot: GujaratiHeard.Snapshot {
-    var copy = heard.snapshot
-    if tapInstalled && !audioEnded && !engine.isRunning {
-      copy.interrupted = true
-    }
-    return copy
-  }
-
-  func open(preferGlasses: Bool) async throws -> (name: String, isBluetooth: Bool) {
-    guard let target = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-      throw ListenerError.noRecognizer
-    }
-    reader = Task { [heard, transcriber] in
-      do {
-        for try await result in transcriber.results {
-          heard.take(String(result.text.characters), isFinal: result.isFinal)
-        }
-      } catch {
-        // The loop sees the stream has ended and opens a fresh analyzer.
-      }
-      heard.markEnded()
-    }
-    try await analyzer.start(inputSequence: input)
-
+  func open(preferGlasses: Bool) throws -> (name: String, isBluetooth: Bool) {
     let route = try VoiceSession.open(preferGlasses: preferGlasses)
     let microphone = engine.inputNode
     let format = microphone.outputFormat(forBus: 0)
-    guard format.sampleRate > 0, format.channelCount > 0 else {
-      throw ListenerError.lostMicrophone
-    }
+    guard format.sampleRate > 0, format.channelCount > 0,
+      let target = AVAudioFormat(
+        commonFormat: .pcmFormatFloat32, sampleRate: GujaratiHeard.rate, channels: 1, interleaved: false)
+    else { throw ListenerError.lostMicrophone }
     let resampler = RecapResampler(target: target)
-    microphone.installTap(onBus: 0, bufferSize: 4096, format: format, block: resampler.tap(into: feed))
+    microphone.installTap(onBus: 0, bufferSize: 4096, format: format, block: resampler.tap(into: heard))
     tapInstalled = true
     engine.prepare()
     try engine.start()
@@ -280,7 +231,7 @@ private final class GujaratiRun {
     return route
   }
 
-  /// Stops the microphone and tells the analyzer no more audio is coming.
+  /// Stops the microphone. What it gathered stays in `heard`.
   func stopAudio() {
     guard !audioEnded else { return }
     audioEnded = true
@@ -288,84 +239,79 @@ private final class GujaratiRun {
       engine.inputNode.removeTap(onBus: 0)
     }
     engine.stop()
-    feed.finish()
     for observer in observers {
       NotificationCenter.default.removeObserver(observer)
     }
     observers = []
   }
-
-  /// Stops, lets the analyzer deliver the last words, and returns this opening's text.
-  /// The results end once the analyzer has finished; the ceiling is for when they do not.
-  func finish() async -> String {
-    stopAudio()
-    let closing = Task { [analyzer] in
-      try? await analyzer.finalizeAndFinishThroughEndOfInput()
-    }
-    let ceiling = Date().addingTimeInterval(Self.lastWordsCeiling)
-    while !heard.snapshot.ended && Date() < ceiling {
-      try? await Task.sleep(nanoseconds: 100_000_000)
-    }
-    closing.cancel()
-    reader?.cancel()
-    return heard.snapshot.text
-  }
-
-  /// Lets go of an opening that never started.
-  func discard() {
-    stopAudio()
-    reader?.cancel()
-  }
 }
 
-/// The text of one opening so far: finished parts, then the part still being
-/// worked out. Written from the results and notification threads.
+/// The audio of one opening that has not been read yet, at 16 kHz. Written from the
+/// audio thread, cut into passages from the main one.
 private final class GujaratiHeard: @unchecked Sendable {
-  struct Snapshot {
-    var text: String
-    var interrupted: Bool
-    /// The transcriber will send nothing more.
-    var ended: Bool
-  }
+  static let rate: Double = 16_000
+  /// A passage is cut at a pause once it is this long...
+  private static let shortest = Int(6 * rate)
+  /// ...and without a pause once it is this long: the model reads half a minute well.
+  private static let longest = Int(25 * rate)
+  private static let pause = Int(0.5 * rate)
 
   private let lock = NSLock()
-  private var finished = ""
-  private var pending = ""
-  private var interrupted = false
-  private var ended = false
+  private var samples: [Float] = []
+  private var wasInterrupted = false
 
-  var snapshot: Snapshot {
+  var interrupted: Bool {
     lock.lock()
     defer { lock.unlock() }
-    return Snapshot(text: finished + pending, interrupted: interrupted, ended: ended)
+    return wasInterrupted
   }
 
-  func take(_ text: String, isFinal: Bool) {
+  func append(_ buffer: AVAudioPCMBuffer) {
+    guard let channel = buffer.floatChannelData?[0] else { return }
+    let fresh = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
     lock.lock()
-    if isFinal {
-      finished += text
-      pending = ""
-    } else {
-      pending = text
-    }
+    samples.append(contentsOf: fresh)
     lock.unlock()
   }
 
   func markInterrupted() {
     lock.lock()
-    interrupted = true
+    wasInterrupted = true
     lock.unlock()
   }
 
-  func markEnded() {
+  /// The audio gathered so far, when it is time to read it: at a pause, at the
+  /// length limit, or `everything` at the end. Nil while it is too early, and for a
+  /// stretch that holds no speech.
+  func takePassage(everything: Bool) -> [Float]? {
     lock.lock()
-    ended = true
-    lock.unlock()
+    defer { lock.unlock() }
+    let count = samples.count
+    if !everything {
+      guard count >= Self.shortest else { return nil }
+      if count < Self.longest {
+        let whole = Self.loudness(samples[...])
+        let ending = Self.loudness(samples[(count - Self.pause)...])
+        // A pause is quiet next to the passage it ends.
+        guard ending < max(0.004, whole * 0.3) else { return nil }
+      }
+    }
+    let passage = samples
+    samples = []
+    // Under a third of a second, or silence all through: nothing to read.
+    guard passage.count > Int(Self.rate / 3), Self.loudness(passage[...]) > 0.002 else { return nil }
+    return passage
+  }
+
+  private static func loudness(_ slice: ArraySlice<Float>) -> Float {
+    guard !slice.isEmpty else { return 0 }
+    var sum: Float = 0
+    for sample in slice { sum += sample * sample }
+    return (sum / Float(slice.count)).squareRoot()
   }
 }
 
-/// Changes the microphone's audio into the format the transcriber asks for.
-/// Used from the audio thread only.
+/// Changes the microphone's audio into 16 kHz mono. Used from the audio thread only.
 private final class RecapResampler {
   private let target: AVAudioFormat
   private var converter: AVAudioConverter?
@@ -373,9 +319,9 @@ private final class RecapResampler {
   init(target: AVAudioFormat) { self.target = target }
 
   /// The tap block, made here so it belongs to no actor: it runs on the audio thread.
-  func tap(into feed: AsyncStream<AnalyzerInput>.Continuation) -> AVAudioNodeTapBlock {
+  func tap(into heard: GujaratiHeard) -> AVAudioNodeTapBlock {
     { buffer, _ in
-      if let converted = self.convert(buffer) { feed.yield(AnalyzerInput(buffer: converted)) }
+      if let converted = self.convert(buffer) { heard.append(converted) }
     }
   }
 
