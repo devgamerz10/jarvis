@@ -6,6 +6,8 @@ import SwiftUI
 
 struct RecapDetailScreen: View {
   @ObservedObject var store: RecapStore
+  /// Where follow-up reminders are saved. The default is the app's own list.
+  @ObservedObject var items: ItemStore
   let recapID: UUID
 
   @Environment(\.dismiss) private var dismiss
@@ -13,6 +15,16 @@ struct RecapDetailScreen: View {
   @State private var nameDraft = ""
   @State private var confirmingDelete = false
   @State private var showsTranscript = false
+  @State private var links = FollowUpLinks.load()
+  /// Times changed in the picker, by action index.
+  @State private var chosenTimes: [Int: Date] = [:]
+  @State private var pickingIndex: PickedAction?
+
+  init(store: RecapStore, recapID: UUID, items: ItemStore = AppRuntime.shared.store) {
+    self.store = store
+    self.items = items
+    self.recapID = recapID
+  }
 
   var body: some View {
     NavigationStack {
@@ -47,6 +59,9 @@ struct RecapDetailScreen: View {
     }
     .tint(Theme.accent)
     .preferredColorScheme(.dark)
+    .sheet(item: $pickingIndex) { picked in
+      FollowUpTimeSheet(date: picked.date) { chosenTimes[picked.index] = $0 }
+    }
   }
 
   @ToolbarContentBuilder
@@ -99,9 +114,18 @@ struct RecapDetailScreen: View {
           SummaryPanel(points: recap.summary)
         }
         if !recap.actions.isEmpty {
-          ActionsPanel(recap: recap) { index in
-            store.toggleAction(recap.id, index: index)
-          }
+          ActionsPanel(
+            recap: recap,
+            followUps: followUps(for: recap),
+            onToggle: { store.toggleAction(recap.id, index: $0) },
+            onRemind: { remind(recap, [$0]) },
+            onRemindAll: { remind(recap, followUps(for: recap).map(\.index)) },
+            onUndo: { undo(recap, $0) },
+            onPickTime: { index in
+              let due = followUps(for: recap).first { $0.index == index }?.due ?? Date()
+              pickingIndex = PickedAction(index: index, date: due)
+            }
+          )
         }
         TranscriptPanel(text: recap.transcript, expanded: $showsTranscript)
       }
@@ -109,6 +133,61 @@ struct RecapDetailScreen: View {
       .padding(.top, Theme.Space.x8)
       .padding(.bottom, Theme.Space.x32)
     }
+  }
+}
+
+// MARK: - Follow-ups
+
+/// An action line waiting for the time picker; the sheet needs something identifiable.
+private struct PickedAction: Identifiable {
+  let index: Int
+  let date: Date
+  var id: Int { index }
+}
+
+/// One open action with its suggested time, and the reminder's time once it exists.
+private struct FollowUpState {
+  let index: Int
+  let title: String
+  let due: Date
+  let setFor: Date?
+}
+
+extension RecapDetailScreen {
+  /// The open actions only. A link whose reminder is gone counts as not set.
+  fileprivate func followUps(for recap: Recap) -> [FollowUpState] {
+    let now = Date()
+    return recap.actions.enumerated().compactMap { index, line in
+      guard !recap.doneActions.contains(index) else { return nil }
+      let suggestion = FollowUp.suggestion(
+        for: line, meetingEnded: recap.endedAt, now: now, calendar: .current)
+      let item = links[FollowUpLinks.id(recap.id, index)].flatMap { id in
+        items.items.first { $0.id == id }
+      }
+      return FollowUpState(
+        index: index, title: suggestion.title, due: chosenTimes[index] ?? suggestion.due,
+        setFor: item.map { $0.due ?? suggestion.due })
+    }
+  }
+
+  fileprivate func remind(_ recap: Recap, _ indexes: [Int]) {
+    let pending = followUps(for: recap).filter { indexes.contains($0.index) && $0.setFor == nil }
+    guard !pending.isEmpty else { return }
+    for follow in pending {
+      let item = Item(kind: .reminder, title: follow.title, due: follow.due, createdAt: Date())
+      items.apply(.save(item))
+      links[FollowUpLinks.id(recap.id, follow.index)] = item.id
+    }
+    FollowUpLinks.save(links)
+    TickCue.done()
+  }
+
+  fileprivate func undo(_ recap: Recap, _ index: Int) {
+    let key = FollowUpLinks.id(recap.id, index)
+    if let id = links[key] { items.remove(id) }
+    links[key] = nil
+    FollowUpLinks.save(links)
+    TickCue.undone()
   }
 }
 
@@ -174,35 +253,54 @@ private struct SummaryPanel: View {
 
 private struct ActionsPanel: View {
   let recap: Recap
+  let followUps: [FollowUpState]
   let onToggle: (Int) -> Void
+  let onRemind: (Int) -> Void
+  let onRemindAll: () -> Void
+  let onUndo: (Int) -> Void
+  let onPickTime: (Int) -> Void
 
   var body: some View {
+    let waiting = followUps.filter { $0.setFor == nil }.count
     VStack(alignment: .leading, spacing: Theme.Space.x4) {
       PanelHeading(text: "Actions")
         .padding(.bottom, Theme.Space.x4)
+      if waiting >= 2 {
+        FollowUpAllButton(count: waiting, onTap: onRemindAll)
+      }
       ForEach(Array(recap.actions.enumerated()), id: \.offset) { pair in
         let done = recap.doneActions.contains(pair.offset)
-        Button { onToggle(pair.offset) } label: {
-          HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x12) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-              .font(.system(size: Theme.Size.controlIcon))
-              .foregroundStyle(done ? Theme.good : Theme.muted)
-            Text(pair.element)
-              .textRole(.body)
-              .foregroundStyle(done ? Theme.muted : Theme.text)
-              .strikethrough(done, color: Theme.muted)
-              .fixedSize(horizontal: false, vertical: true)
-              .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 0) {
+          Button { onToggle(pair.offset) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x12) {
+              Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: Theme.Size.controlIcon))
+                .foregroundStyle(done ? Theme.good : Theme.muted)
+              Text(pair.element)
+                .textRole(.body)
+                .foregroundStyle(done ? Theme.muted : Theme.text)
+                .strikethrough(done, color: Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: Theme.Size.touch)
+            .contentShape(Rectangle())
           }
-          .frame(minHeight: Theme.Size.touch)
-          .contentShape(Rectangle())
+          .buttonStyle(PressStyle())
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(pair.element)
+          .accessibilityValue(done ? "Done" : "Not done")
+          .accessibilityAddTraits(.isButton)
+          .accessibilityHint("Double-tap to tick or untick.")
+          if let follow = followUps.first(where: { $0.index == pair.offset }) {
+            FollowUpRow(
+              action: follow.title, due: follow.due, setFor: follow.setFor, now: Date(),
+              onRemind: { onRemind(pair.offset) }, onUndo: { onUndo(pair.offset) },
+              onPickTime: { onPickTime(pair.offset) }
+            )
+            .padding(.leading, Theme.Size.controlIcon + Theme.Space.x12)
+          }
         }
-        .buttonStyle(PressStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(pair.element)
-        .accessibilityValue(done ? "Done" : "Not done")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Double-tap to tick or untick.")
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
