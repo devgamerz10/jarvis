@@ -30,16 +30,33 @@ struct ListeningScreen: View {
             Text(phaseLabel)
               .textRole(.label)
               .foregroundStyle(Theme.soft)
-            Text(words.isEmpty ? " " : words)
+            Group {
+              if canFix {
+                TappableWords(text: words) { conversation.beginFix($0) }
+              } else {
+                Text(words.isEmpty ? " " : words)
+              }
+            }
               .textRole(.spoken)
               .foregroundStyle(Theme.text)
               .multilineTextAlignment(.center)
               .fixedSize(horizontal: false, vertical: true)
               .padding(.horizontal, Theme.Space.x8)
+            if canFix {
+              Text("Wrong word? Tap it.")
+                .textRole(.meta)
+                .foregroundStyle(Theme.muted)
+            }
           }
-          .accessibilityElement(children: .combine)
+          .accessibilityElement(children: canFix ? .contain : .combine)
           Spacer(minLength: Theme.Space.x16)
-          if showsOutcome, let outcome = conversation.lastOutcome {
+          if let ask = conversation.pending {
+            ConfirmCard(
+              ask: ask,
+              onNo: { conversation.answerPending(false) },
+              onYes: { conversation.answerPending(true) })
+              .transition(cardTransition)
+          } else if showsOutcome, let outcome = conversation.lastOutcome {
             OutcomeCard(
               outcome: outcome,
               sentence: conversation.lastSentence,
@@ -56,9 +73,21 @@ struct ListeningScreen: View {
         .padding(.bottom, Theme.Space.x20)
         .frame(minHeight: geo.size.height)
         .animation(Theme.Motion.easeOut(Theme.Motion.move), value: showsOutcome)
+        .animation(Theme.Motion.easeOut(Theme.Motion.move), value: conversation.pending)
       }
     }
     .background(Backdrop(layout: .listening))
+    .sheet(item: $conversation.fixing) { tapped in
+      FixWordSheet(word: tapped.word, saveTitle: conversation.canTryAgain ? "Save and redo" : "Save") {
+        conversation.fix(tapped.word, to: $0, remember: $1)
+      }
+    }
+  }
+
+  /// The sentence is final, so its words may be corrected.
+  private var canFix: Bool {
+    guard !conversation.lastHeard.isEmpty else { return false }
+    return conversation.pending != nil || conversation.phase == .speaking || conversation.phase == .idle
   }
 
   private var topBar: some View {
@@ -81,6 +110,9 @@ struct ListeningScreen: View {
   }
 
   private var phaseLabel: String {
+    if conversation.pending != nil {
+      return conversation.phase == .listening ? "Say yes or no, or tap" : "Is this right?"
+    }
     switch conversation.phase {
     case .listening: return "Jarvis is listening"
     case .thinking: return "Working it out"
@@ -91,6 +123,8 @@ struct ListeningScreen: View {
 
   /// Live words while listening, then the full sentence that was heard.
   private var words: String {
+    // While he answers the card, the sentence it came from stays up.
+    if conversation.pending != nil { return conversation.lastHeard }
     if conversation.phase == .listening, !listener.partial.isEmpty { return listener.partial }
     if !conversation.lastHeard.isEmpty { return conversation.lastHeard }
     return listener.partial
@@ -98,6 +132,46 @@ struct ListeningScreen: View {
 
   private var showsOutcome: Bool {
     conversation.lastOutcome != nil && (conversation.phase == .speaking || conversation.phase == .idle)
+  }
+}
+
+/// Asked before money is saved or a call is made: the amount or the name in large
+/// type, what happens to it, and two buttons.
+private struct ConfirmCard: View {
+  let ask: Confirmation
+  let onNo: () -> Void
+  let onYes: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Theme.Space.x14) {
+      VStack(alignment: .leading, spacing: Theme.Space.x4) {
+        Text(ask.headline)
+          .textRole(.display)
+          .foregroundStyle(Theme.text)
+          .minimumScaleFactor(0.6)
+          .lineLimit(2)
+        Text(ask.line)
+          .textRole(.spoken)
+          .foregroundStyle(Theme.text)
+          .fixedSize(horizontal: false, vertical: true)
+        if !ask.extra.isEmpty {
+          Text(ask.extra)
+            .textRole(.label)
+            .foregroundStyle(Theme.soft)
+        }
+      }
+      .accessibilityElement(children: .combine)
+      HStack(spacing: Theme.Space.x10) {
+        Button(action: onNo) { CaptureButtonLabel(title: "No", symbol: nil, isMain: false) }
+          .buttonStyle(PressStyle())
+        Button(action: onYes) { CaptureButtonLabel(title: ask.yes, symbol: nil, isMain: true) }
+          .buttonStyle(PressStyle())
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(Theme.Space.x18)
+    .glassPanel()
+    .onAppear { Haptic.strong() }
   }
 }
 

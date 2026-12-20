@@ -93,6 +93,9 @@ final class AppRuntime {
         forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
       ) { [weak self] _ in Task { @MainActor in self?.keeper.stop() } },
     ]
+    listener.names = { [clients] in
+      WordFixStore.shared.fixes.map(\.meant) + clients.clients.flatMap { [$0.name, $0.company ?? ""] }
+    }
     conversation.route = { [weak self] text in await self?.route(text) }
     // Glasses connecting or dropping changes the audio route; keep the screens current.
     routeWatch = NotificationCenter.default.addObserver(
@@ -129,7 +132,7 @@ final class AppRuntime {
       return command.sentence(moved: plan.moved.count, repeating: plan.repeating)
     }
     if let command = CaptureCommand.parse(text) {
-      capture.mode = command
+      capture.open(command)
       return CapturePhrases.opening(command)
     }
     if let command = PlaceCommand.parse(text) {
@@ -142,15 +145,31 @@ final class AppRuntime {
     // spend on travel" with the whole month; the client brief keeps its own wording.
     if Knowledge.isQuestion(text) {
       if let command = ClientCommand.parse(text), case .brief = command {
+        conversation.changedNothing()
         return clients.handle(command, now: now)
       }
-      if let answer = await ask.voiceAnswer(text) { return answer.sentence }
+      if let answer = await ask.voiceAnswer(text) {
+        conversation.changedNothing()
+        return answer.sentence
+      }
     }
     if let command = MoneyCommand.parse(text) {
+      if let ask = money.question(for: command, now: now, gujarati: conversation.inGujarati) {
+        guard await conversation.confirm(ask) else {
+          conversation.changedNothing()
+          return Confirmation.notSaved
+        }
+      } else {
+        conversation.changedNothing()
+      }
       return money.handle(command, now: now)
     }
     if let command = ReachCommand.parse(text) {
-      return await Reach.handle(command, clients: clients.clients, cards: cards.cards, now: now)
+      conversation.changedNothing()
+      return await Reach.handle(command, clients: clients.clients, cards: cards.cards, now: now) {
+        [conversation] name, phone in
+        await conversation.confirm(.call(name, phone: phone, gujarati: conversation.inGujarati))
+      }
     }
     if let command = ClientCommand.parse(text) {
       return clients.handle(command, now: now)
@@ -228,9 +247,15 @@ final class AppRuntime {
 /// What the camera sheet should open for; set by voice or by the More screen.
 @MainActor
 final class CaptureRequest: ObservableObject {
-  @Published var mode: CaptureCommand?
-}
+  @Published var mode: CaptureMode?
+  /// Set to open the bill scanner, which belongs to Money.
+  @Published var wantsBill = false
 
-extension CaptureCommand: @retroactive Identifiable {
-  public var id: String { rawValue }
+  func open(_ command: CaptureCommand) {
+    switch command {
+    case .card: mode = .card
+    case .photoNote: mode = .photoNote
+    case .bill: wantsBill = true
+    }
+  }
 }

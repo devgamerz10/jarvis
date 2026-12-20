@@ -95,6 +95,9 @@ final class Listener: ObservableObject {
     }
   }
 
+  /// Names to listen for: clients and corrected words.
+  var names: () -> [String] = { [] }
+
   /// Silence or noise only: give up after this long instead of holding the mic for maxSeconds.
   private let noSpeechSeconds: Double = 8
   private var stopRequested = false
@@ -134,7 +137,7 @@ final class Listener: ObservableObject {
     while true {
       // Cancelled while waiting: do not open the microphone again after it was closed.
       if stopRequested || Task.isCancelled { throw ListenerError.lostMicrophone }
-      let run = ListenRun(keepAudio: keepAudio)
+      let run = ListenRun(keepAudio: keepAudio, names: names())
       current = run
       do {
         let route = try run.start(with: recognizer, preferGlasses: reopens == 0)
@@ -310,7 +313,8 @@ private final class ListenRun: @unchecked Sendable {
   private let request = SFSpeechAudioBufferRecognitionRequest()
   private let utterance: UtteranceAudio?
 
-  init(keepAudio: Bool = false) {
+  init(keepAudio: Bool = false, names: [String] = []) {
+    request.contextualStrings = Array(names.filter { !$0.isEmpty }.prefix(100))
     utterance = keepAudio ? UtteranceAudio() : nil
   }
 

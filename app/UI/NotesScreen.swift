@@ -5,6 +5,7 @@ import SwiftUI
 
 struct NotesScreen: View {
   @ObservedObject var store: ItemStore
+  let onPhotoNote: () -> Void
 
   @State private var editing: Item?
   @State private var pendingDelete: Item?
@@ -54,6 +55,13 @@ struct NotesScreen: View {
         GlassChip(text: "\(todayCount) today")
       }
       .padding(.top, Theme.Space.x12)
+      .bareRow(below: Theme.Space.x12)
+
+      Button(action: onPhotoNote) {
+        CaptureButtonLabel(title: "Photo note", symbol: "camera", isMain: false)
+      }
+      .buttonStyle(PressStyle())
+      .accessibilityHint("Saves a picture and the text in it as a note.")
       .bareRow(below: Theme.Space.x16)
 
       MascotLine(mood: notes.isEmpty ? .calm : .happy, text: line(total: notes.count, today: todayCount))

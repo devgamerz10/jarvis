@@ -53,6 +53,8 @@ extension Gujarati {
             ("Alerts are off, so I can't remind you.", alertsOff),
             ("I still can't tell which one, so I changed nothing.", stillUnsure),
             ("Idea saved.", "આઇડિયા સેવ કર્યો."), ("Yes?", ready),
+            (Confirmation.saved, "સેવ કર્યું."), (Confirmation.notSaved, "સારું, સેવ નથી કર્યું."),
+            (Confirmation.notCalled, "સારું, ફોન નથી કર્યો."), (Confirmation.sayYesOrNo, "હા કે ના કહો."),
         ],
         uniquingKeysWith: { first, _ in first })
 
@@ -294,6 +296,23 @@ extension Gujarati {
             sentence += ", " + entry.note
         }
         return sentence + "."
+    }
+
+    /// Asked before money is saved: "Rao પાસેથી પચાસ હજાર રૂપિયા આવ્યા. બરાબર છે?"
+    static func moneyQuestion(_ entry: MoneyEntry, yesterday: Bool) -> String {
+        let amount = spokenRupees(entry.paise)
+        var sentence = yesterday ? "ગઈકાલે " : ""
+        if entry.isIncome {
+            sentence += entry.note.isEmpty ? "\(amount) આવ્યા" : "\(entry.note) પાસેથી \(amount) આવ્યા"
+        } else {
+            sentence += (entry.isBusiness ? "ધંધાનો ખર્ચ " : "અંગત ખર્ચ ") + amount
+            if !entry.note.isEmpty {
+                sentence += ", " + entry.note
+            } else if let category = categoriesSpoken[entry.category] {
+                sentence += ", " + category
+            }
+        }
+        return sentence + ". બરાબર છે?"
     }
 
     /// The Gujarati for `MoneyPhrases.monthTotal`.

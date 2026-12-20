@@ -1,6 +1,6 @@
-// More: the places that do not fit in the bar (Notes, Ideas, Meetings, Status)
-// and the three camera jobs. Each row opens its screen; the bar keeps More lit,
-// and tapping More again comes back here.
+// More: four large tiles for what is used every day, then one short list for the rest.
+// Each opens its screen; the bar keeps More lit, and tapping More again comes back here.
+// Scanning a bill is on Money, and a photo note is on Notes.
 
 import JarvisCore
 import SwiftUI
@@ -10,7 +10,6 @@ struct MoreScreen: View {
   @ObservedObject var recaps: RecapStore
   @ObservedObject var cards: CardStore
   @ObservedObject var exhibitions: ExhibitionStore
-  let onCapture: (CaptureCommand) -> Void
 
   var body: some View {
     List {
@@ -24,42 +23,36 @@ struct MoreScreen: View {
       MascotLine(mood: .calm, text: line)
         .bareRow(below: Theme.Space.x16)
 
-      VStack(spacing: 0) {
-        MoreRow(icon: "sparkle.magnifyingglass", title: "Ask Jarvis", detail: "Questions about your clients, meetings and money") {
-          tab = .ask
+      VStack(spacing: Theme.Space.x12) {
+        HStack(spacing: Theme.Space.x12) {
+          MoreTile(
+            icon: "person.2.wave.2", title: "Meetings",
+            detail: recaps.isRecording ? "Recording now" : "Record and recap"
+          ) { tab = .recaps }
+          MoreTile(icon: "sparkle.magnifyingglass", title: "Ask Jarvis", detail: "Clients, money, meetings") {
+            tab = .ask
+          }
         }
-        MoreDivider()
-        MoreRow(icon: "note.text", title: "Notes", detail: "What you asked me to note") { tab = .notes }
-        MoreDivider()
-        MoreRow(icon: "lightbulb", title: "Ideas", detail: "Your inbox for Claude Code") { tab = .ideas }
+        HStack(spacing: Theme.Space.x12) {
+          MoreTile(icon: "note.text", title: "Notes", detail: "Spoken and photo notes") { tab = .notes }
+          MoreTile(icon: "person.text.rectangle", title: "Business cards", detail: cardsDetail) { tab = .cards }
+        }
+      }
+      .bareRow(below: Theme.Space.x16)
+
+      VStack(spacing: 0) {
+        MoreRow(icon: "person.crop.rectangle.stack", title: "Exhibition mode", detail: exhibitionDetail) {
+          tab = .exhibition
+        }
         MoreDivider()
         MoreRow(icon: "mappin.and.ellipse", title: "Places", detail: "Reminders when you reach or leave a place") {
           tab = .places
         }
         MoreDivider()
-        MoreRow(
-          icon: "person.2.wave.2", title: "Meetings",
-          detail: recaps.isRecording ? "Recording now" : "Recaps and action items"
-        ) { tab = .recaps }
+        MoreRow(icon: "lightbulb", title: "Ideas", detail: "Your inbox for Claude Code") { tab = .ideas }
         MoreDivider()
-        MoreRow(icon: "gearshape", title: "Status", detail: "Glasses, voice start, alerts") { tab = .status }
-      }
-      .glassPanel()
-      .bareRow(below: Theme.Space.x16)
-
-      VStack(spacing: 0) {
-        MoreRow(icon: "person.text.rectangle", title: "Business cards", detail: cardsDetail) {
-          tab = .cards
-        }
-        MoreDivider()
-        MoreRow(icon: "person.crop.rectangle.stack", title: "Exhibition mode", detail: exhibitionDetail) {
-          tab = .exhibition
-        }
-        MoreDivider()
-        MoreRow(icon: "receipt", title: "Scan a bill", detail: "Adds it to Money") { onCapture(.bill) }
-        MoreDivider()
-        MoreRow(icon: "camera", title: "Photo note", detail: "A picture and the text in it") {
-          onCapture(.photoNote)
+        MoreRow(icon: "gearshape", title: "Status and settings", detail: "Glasses, voice, alerts, corrected words") {
+          tab = .status
         }
       }
       .glassPanel()
@@ -71,9 +64,9 @@ struct MoreScreen: View {
 
   private var cardsDetail: String {
     switch cards.cards.count {
-    case 0: return "Scan a card and keep it here"
-    case 1: return "1 card saved. Scan another"
-    default: return "\(cards.cards.count) cards saved. Scan another"
+    case 0: return "Scan and keep"
+    case 1: return "1 saved"
+    default: return "\(cards.cards.count) saved"
     }
   }
 
@@ -88,6 +81,41 @@ struct MoreScreen: View {
     recaps.isRecording
       ? "I am recording a meeting. Say stop meeting when you are done."
       : "Everything else lives here."
+  }
+}
+
+/// A daily page: the icon, its name and one short line, all one large button.
+private struct MoreTile: View {
+  let icon: String
+  let title: String
+  let detail: String
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      VStack(alignment: .leading, spacing: Theme.Space.x4) {
+        Image(systemName: icon)
+          .font(.system(size: 24, weight: .medium))
+          .foregroundStyle(Theme.accent)
+          .frame(height: 32)
+          .padding(.bottom, Theme.Space.x8)
+          .accessibilityHidden(true)
+        Text(title)
+          .textRole(.cardTitle)
+          .foregroundStyle(Theme.text)
+        Text(detail)
+          .textRole(.meta)
+          .foregroundStyle(Theme.muted)
+      }
+      .lineLimit(1)
+      .minimumScaleFactor(0.8)
+      .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+      .padding(Theme.Space.x16)
+      .glassPanel()
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(PressStyle())
+    .accessibilityElement(children: .combine)
   }
 }
 

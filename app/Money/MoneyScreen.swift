@@ -36,6 +36,7 @@ private enum MoneyBudgetTarget: Identifiable {
 
 struct MoneyScreen: View {
   @ObservedObject var store: MoneyStore
+  @ObservedObject var capture: CaptureRequest
 
   @State private var editing: MoneyEditTarget?
   @State private var budgeting: MoneyBudgetTarget?
@@ -49,6 +50,11 @@ struct MoneyScreen: View {
     .background(Backdrop(layout: .status))
     .sheet(item: $editing) { target in
       entryEditor(target)
+    }
+    .onChange(of: capture.wantsBill, initial: true) { _, wanted in
+      guard wanted else { return }
+      capture.wantsBill = false
+      scanningBill = true
     }
     .billScanner(start: $scanningBill) { editing = .bill($0) }
     .sheet(item: $budgeting) { target in

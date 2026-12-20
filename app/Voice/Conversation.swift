@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import JarvisCore
+import UIKit
 
 enum MascotMood {
   case calm, think, happy, oops, sleep
@@ -23,6 +24,10 @@ final class Conversation: ObservableObject {
   @Published private(set) var mood: MascotMood = .calm
   @Published private(set) var lastSentence: String = ""
   @Published private(set) var lastHeard: String = ""
+  /// Waiting for "yes" before money is saved or a call is made.
+  @Published private(set) var pending: Confirmation?
+  /// The word being corrected, while its sheet is open.
+  @Published var fixing: TappedWord?
 
   private let store: ItemStore
   private let notifier: Notifier
@@ -39,7 +44,15 @@ final class Conversation: ObservableObject {
   /// How long the last command took, for the Status screen.
   private(set) static var lastTiming = ""
   /// True while the conversation is in Gujarati, so the replies are too.
-  private var inGujarati = false
+  private(set) var inGujarati = false
+  /// The card's button, when it was tapped instead of answering aloud.
+  private var tapped: Bool?
+  /// A corrected sentence to carry out instead of listening.
+  private var typed: String?
+  /// The item saved from the misheard sentence; the corrected one takes its place.
+  private var replaced: Item?
+  /// False once the last sentence changed something that saying it again would repeat.
+  private var mayRepeat = true
 
   private static let alertsOff = "Alerts are off, so I can't remind you."
   private static let stillUnsure = "I still can't tell which one, so I changed nothing."
@@ -74,7 +87,16 @@ final class Conversation: ObservableObject {
 
   /// Called by every start method; ignored while a conversation is running.
   func start(cue: Cue = .spoken) {
+    begin(cue: cue, typed: nil, replacing: nil)
+  }
+
+  private func begin(cue: Cue, typed: String?, replacing: Item?) {
     guard phase == .idle, flow == nil else { return }
+    self.typed = typed
+    replaced = replacing
+    mayRepeat = true
+    pending = nil
+    tapped = nil
     // A brief still speaking would be heard by the microphone as the command.
     speaker.stop()
     self.cue = cue
@@ -98,12 +120,94 @@ final class Conversation: ObservableObject {
     running.cancel()
     flow = nil
     flowID = nil
+    pending = nil
+    tapped = nil
     listener.stop()
     speaker.stop()
     phase = .idle
     mood = .calm
     releaseSession()
     onEnd?()
+  }
+
+  // MARK: - Asking first
+
+  /// Shows the card, asks aloud, and waits for a spoken or tapped answer. Only a clear
+  /// yes is true: silence, a muddled answer or closing the screen saves nothing.
+  func confirm(_ ask: Confirmation) async -> Bool {
+    guard !Task.isCancelled else { return false }
+    pending = ask
+    tapped = nil
+    mood = .think
+    let agreed = await answer(to: ask)
+    // Cancelled means a new conversation may already own the card.
+    guard !Task.isCancelled else { return false }
+    pending = nil
+    tapped = nil
+    phase = .thinking
+    return agreed
+  }
+
+  private func answer(to ask: Confirmation) async -> Bool {
+    for attempt in 0..<2 {
+      await say(attempt == 0 ? ask.question : Confirmation.sayYesOrNo, always: true)
+      if let tapped { return tapped }
+      guard !Task.isCancelled, let reply = await hear(isAnswer: true) else { return tapped ?? false }
+      if let tapped { return tapped }
+      if let agreed = YesNo.read(reply) { return agreed }
+      mood = .think
+    }
+    // No clear answer aloud. With the card in front of him, leave time to tap it.
+    guard UIApplication.shared.applicationState == .active else { return false }
+    phase = .thinking
+    for _ in 0..<200 {
+      if let tapped { return tapped }
+      if Task.isCancelled { return false }
+      try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    return false
+  }
+
+  /// The card's buttons.
+  func answerPending(_ agreed: Bool) {
+    guard pending != nil, tapped == nil else { return }
+    tapped = agreed
+    speaker.stop()
+    listener.finishNow()
+  }
+
+  /// The sentence only answered a question or was turned down, so it may be said again.
+  func changedNothing() {
+    mayRepeat = true
+  }
+
+  // MARK: - Correcting a word
+
+  /// True when correcting a word can also carry out the corrected sentence.
+  var canTryAgain: Bool {
+    switch lastOutcome {
+    case .save?: return true
+    case .update?, .remove?, .cancelLast?: return false
+    default: return mayRepeat
+    }
+  }
+
+  /// Stops talking or listening so the word can be typed.
+  func beginFix(_ word: String) {
+    cancel()
+    fixing = TappedWord(word: word)
+  }
+
+  func fix(_ heard: String, to meant: String, remember: Bool) {
+    if remember { WordFixStore.shared.learn(heard, meant: meant) }
+    let corrected = WordFixes.replace(heard, with: meant, in: lastHeard)
+    guard canTryAgain else {
+      lastHeard = corrected
+      return
+    }
+    var old: Item?
+    if case .save(let item)? = lastOutcome { old = item }
+    begin(cue: .ding, typed: corrected, replacing: old)
   }
 
   /// The "Cancel that" button: undoes the store's last change, the same as saying it.
@@ -143,8 +247,18 @@ final class Conversation: ObservableObject {
 
   private func run() async {
     mood = .calm
-    if cue == .spoken { await speaker.say("Yes?") }
-    guard !Task.isCancelled, let first = await hear() else { return }
+    let first: String
+    if let typed {
+      self.typed = nil
+      lastHeard = typed
+      englishHeard = ""
+      phase = .thinking
+      first = typed
+    } else {
+      if cue == .spoken { await speaker.say("Yes?") }
+      guard !Task.isCancelled, let heard = await hear() else { return }
+      first = heard
+    }
 
     var text = first.trimmingCharacters(in: .whitespacesAndNewlines)
     inGujarati = false
@@ -182,6 +296,8 @@ final class Conversation: ObservableObject {
 
     phase = .thinking
     mood = .think
+    // Another module's work is not repeated unless it says it changed nothing.
+    mayRepeat = false
     if ready == nil, let route = route, let sentence = await route(text) {
       guard !Task.isCancelled else { return }
       if !inGujarati { lastHeard = text }
@@ -190,6 +306,7 @@ final class Conversation: ObservableObject {
       await say(sentence, always: Knowledge.isQuestion(text))
       return
     }
+    mayRepeat = true
     var heard: Heard
     if let ready { heard = ready } else { heard = await understand(text) }
     guard !Task.isCancelled else { return }
@@ -241,6 +358,10 @@ final class Conversation: ObservableObject {
     let now = Date()
     switch outcome {
     case .save, .update, .remove:
+      // A corrected sentence replaces what the misheard one saved, and only now that
+      // the new one is ready: a correction that fails loses nothing.
+      if case .save = outcome, let old = replaced { store.remove(old.id) }
+      replaced = nil
       store.apply(outcome)
       await notifier.sync(with: store.items)
       guard !Task.isCancelled else { return }
@@ -283,7 +404,8 @@ final class Conversation: ObservableObject {
   }
 
   /// The heard text, or nil when listening failed (already spoken) or was cancelled.
-  private func hear() async -> String? {
+  /// `isAnswer`: a yes or no to the card, which leaves the sentence on screen alone.
+  private func hear(isAnswer: Bool = false) async -> String? {
     phase = .listening
     mood = .calm
     understander.wakeUp()
@@ -291,17 +413,21 @@ final class Conversation: ObservableObject {
       // Only the first listen of a conversation dings; a follow-up question was just spoken.
       let ready: (() -> Void)? = cue == .ding ? { [readyCue] in readyCue.play() } : nil
       cue = .spoken
-      let text = try await listener.listen(onReady: ready)
+      let heard = try await listener.listen(onReady: ready)
       guard !Task.isCancelled else { return nil }
-      lastHeard = text
-      englishHeard = text
+      let text = WordFixStore.shared.apply(heard)
+      if !isAnswer {
+        lastHeard = text
+        englishHeard = text
+      }
       // The same audio in Gujarati, mostly read already while he spoke.
       if let live = listener.live {
-        if live.isGujarati == true { lastHeard = live.text }
+        if live.isGujarati == true, !isAnswer { lastHeard = WordFixStore.shared.apply(live.text) }
         phase = .thinking
         mood = .think
-        let gujarati = await live.finish(listener.lastAudio)
+        let gujarati = await live.finish(listener.lastAudio).map { WordFixStore.shared.apply($0) }
         guard !Task.isCancelled else { return nil }
+        if isAnswer { return gujarati ?? text }
         lastHeard = gujarati ?? text
         Self.lastTiming = String(format: "Words ready %.1f s after you stopped", Date().timeIntervalSince(listener.quietSince))
         return gujarati ?? text

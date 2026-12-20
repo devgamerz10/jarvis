@@ -43,47 +43,6 @@ struct CardPanel: View {
   }
 }
 
-/// A bill: amount, shop, date and whether it was for business.
-struct BillPanel: View {
-  @Binding var form: BillForm
-
-  var body: some View {
-    VStack(spacing: 0) {
-      CaptureRow(label: "Amount") {
-        HStack(spacing: Theme.Space.x4) {
-          Text("₹")
-            .textRole(.rowTitle)
-            .foregroundStyle(Theme.soft)
-            .accessibilityHidden(true)
-          CaptureTextField(label: "Amount in rupees", text: $form.amount, keyboard: .decimalPad, capitalization: .never)
-            .fixedSize()
-        }
-      }
-      CaptureDivider()
-      CaptureRow(label: "Shop") {
-        CaptureTextField(label: "Shop", text: $form.merchant, content: .organizationName)
-      }
-      CaptureDivider()
-      CaptureRow(label: "Date") {
-        DatePicker("Date", selection: $form.date, in: ...Date(), displayedComponents: .date)
-          .labelsHidden()
-      }
-      CaptureDivider()
-      CaptureRow(label: "For") {
-        Picker("For", selection: $form.isBusiness) {
-          Text("Personal").tag(false)
-          Text("Business").tag(true)
-        }
-        .pickerStyle(.segmented)
-        .fixedSize()
-      }
-    }
-    .padding(.vertical, Theme.Space.x6)
-    .padding(.horizontal, Theme.Space.x18)
-    .glassPanel()
-  }
-}
-
 /// A photo note: the text read from the photo, free to edit.
 struct NotePanel: View {
   @Binding var text: String

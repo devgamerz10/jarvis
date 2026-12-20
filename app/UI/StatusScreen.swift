@@ -20,6 +20,8 @@ struct StatusScreen: View {
   @AppStorage("morningBrief") private var morningBrief = true
   @Environment(\.openURL) private var openURL
   @State private var showProbe = false
+  @State private var showFixes = false
+  @ObservedObject private var wordFixes = WordFixStore.shared
 
   private static let leadChoices = [5, 10, 15, 30]
 
@@ -43,6 +45,7 @@ struct StatusScreen: View {
       .padding(.bottom, Theme.Space.x20)
     }
     .background(Backdrop(layout: .status))
+    .sheet(isPresented: $showFixes) { WordFixesScreen() }
     .sheet(isPresented: $showProbe) {
       ProbeScreen(configureError: nil, metaStart: metaStart)
     }
@@ -109,7 +112,13 @@ struct StatusScreen: View {
 
   private var settingsCard: some View {
     VStack(spacing: 0) {
-      SettingRow(title: "Speak back what was saved", detail: "So a wrong time is caught at once", first: true) {
+      Button { showFixes = true } label: {
+        StatusRow(
+          title: "Words you corrected", detail: "Put right in every command and meeting",
+          value: wordFixes.fixes.isEmpty ? "None yet" : "\(wordFixes.fixes.count)", tone: .action, first: true)
+      }
+      .buttonStyle(PressStyle())
+      SettingRow(title: "Speak back what was saved", detail: "So a wrong time is caught at once") {
         Toggle("Speak back what was saved", isOn: $speakBack)
           .labelsHidden()
           .tint(Theme.accent)

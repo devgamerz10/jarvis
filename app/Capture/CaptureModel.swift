@@ -1,5 +1,5 @@
 // The state behind CaptureScreen: the photo, the reading, and the editable
-// fields for whichever of card, bill or photo note is being captured.
+// fields for whichever of card or photo note is being captured.
 
 import Combine
 import Foundation
@@ -51,15 +51,11 @@ struct CardForm: Equatable {
   }
 }
 
-/// A bill as editable values. The amount is typed rupees ("1,250.50").
-struct BillForm: Equatable {
-  var amount = ""
-  var merchant = ""
-  var date = Date()
-  var isBusiness = false
+/// What the camera sheet is for. Bills have their own scanner, on the Money page.
+enum CaptureMode: String, Identifiable {
+  case card, photoNote
 
-  /// The typed amount in paise, read with the same rule as the bill itself.
-  var paise: Int? { BillRules.amount(in: amount) }
+  var id: String { rawValue }
 }
 
 @MainActor
@@ -68,7 +64,7 @@ final class CaptureModel: ObservableObject {
     case waiting, reading, ready
   }
 
-  let mode: CaptureCommand
+  let mode: CaptureMode
 
   @Published private(set) var phase: Phase = .waiting
   @Published private(set) var photo: UIImage?
@@ -77,12 +73,11 @@ final class CaptureModel: ObservableObject {
   /// The photo of the card's back, once it was added.
   @Published private(set) var backPhoto: UIImage?
   @Published var card = CardForm()
-  @Published var bill = BillForm()
   @Published var noteText = ""
 
   private var reading: Task<Void, Never>?
 
-  init(mode: CaptureCommand) {
+  init(mode: CaptureMode) {
     self.mode = mode
   }
 
@@ -92,12 +87,11 @@ final class CaptureModel: ObservableObject {
     photo = picked
     phase = .reading
     readNothing = false
-    let mergingRows = mode == .bill
     reading = Task { [weak self] in
       let upright = await Task.detached(priority: .userInitiated) { PhotoPrep.upright(picked) }.value
       guard !Task.isCancelled, let self else { return }
       self.photo = upright
-      let lines = await TextReader.lines(in: upright, mergingRows: mergingRows)
+      let lines = await TextReader.lines(in: upright, mergingRows: false)
       guard !Task.isCancelled else { return }
       await self.fill(from: lines)
     }
@@ -137,7 +131,6 @@ final class CaptureModel: ObservableObject {
     phase = .waiting
     readNothing = false
     card = CardForm()
-    bill = BillForm()
     noteText = ""
   }
 
@@ -145,7 +138,6 @@ final class CaptureModel: ObservableObject {
     guard phase == .ready else { return false }
     switch mode {
     case .card: return !card.fields.isEmpty
-    case .bill: return (bill.paise ?? 0) > 0
     case .photoNote: return photo != nil
     }
   }
@@ -163,11 +155,6 @@ final class CaptureModel: ObservableObject {
       let fields = await CardSorter.fields(from: lines)
       guard !Task.isCancelled else { return }
       card = CardForm(fields)
-    case .bill:
-      let draft = BillReader.read(lines: lines, now: Date())
-      bill.amount = draft.totalPaise.map { BillRules.rupees($0, symbol: false) } ?? ""
-      bill.merchant = draft.merchant
-      bill.date = draft.date
     case .photoNote:
       noteText = lines.joined(separator: "\n")
     }

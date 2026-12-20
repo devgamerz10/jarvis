@@ -11,7 +11,11 @@ import UserNotifications
 enum Reach {
   static let linkKey = "reachLink"
 
-  static func handle(_ command: ReachCommand, clients: [Client], cards: [SavedCard], now: Date) async -> String {
+  /// `confirm` is asked before a call goes out; messages only open a chat he still has to send.
+  static func handle(
+    _ command: ReachCommand, clients: [Client], cards: [SavedCard], now: Date,
+    confirm: (_ name: String, _ phone: String) async -> Bool
+  ) async -> String {
     guard case .reach(let way, let spoken) = command else { return "" }
 
     // Scanned cards count too: they are people Dev has met but not made clients.
@@ -38,6 +42,7 @@ enum Reach {
     }
 
     if UIApplication.shared.applicationState == .active {
+      if way == .call, await !confirm(person.name, phone) { return Confirmation.notCalled }
       guard await UIApplication.shared.open(link) else {
         return way == .whatsapp ? "WhatsApp would not open. Is it installed?" : "That would not open on this iPhone."
       }

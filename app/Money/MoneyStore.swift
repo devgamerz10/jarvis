@@ -26,12 +26,25 @@ final class MoneyStore: ObservableObject {
   // MARK: - Speech
 
   /// Applies a spoken command and returns the sentence to speak.
+  /// What to ask before this command is carried out; nil when it only answers.
+  func question(for command: MoneyCommand, now: Date, gujarati: Bool) -> Confirmation? {
+    switch command {
+    case .entry(let draft):
+      return .money(draft.entry(now: now, calendar: calendar), now: now, calendar: calendar, gujarati: gujarati)
+    case .setBudget(let category, let paise):
+      return .budget(category, paise: paise, gujarati: gujarati)
+    case .monthTotal:
+      return nil
+    }
+  }
+
+  /// Carries out a command that was agreed to.
   func handle(_ command: MoneyCommand, now: Date) -> String {
     switch command {
     case .entry(let draft):
       let entry = draft.entry(now: now, calendar: calendar)
       add(entry)
-      return sentence(MoneyPhrases.noted(entry), then: warning(after: entry))
+      return sentence(Confirmation.saved, then: warning(after: entry))
     case .setBudget(let category, let paise):
       setBudget(category, paise: paise)
       return MoneyPhrases.budgetSet(category, paise: paise)
@@ -39,23 +52,6 @@ final class MoneyStore: ObservableObject {
       let month = MoneyMath.month(of: now, entries: entries, calendar: calendar)
       return MoneyPhrases.monthTotal(spentPaise: month.spentPaise, receivedPaise: month.receivedPaise)
     }
-  }
-
-  /// A total read from a scanned bill. Returns the sentence to speak.
-  @discardableResult
-  func addFromBill(totalPaise: Int, merchant: String?, date: Date, isBusiness: Bool = false) -> String {
-    let name = merchant?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let entry = MoneyEntry(
-      paise: totalPaise,
-      isIncome: false,
-      isBusiness: isBusiness,
-      category: MoneyRules.category(for: name),
-      note: name,
-      date: date)
-    add(entry)
-    return sentence(
-      MoneyPhrases.billNoted(entry, merchant: name.isEmpty ? nil : name),
-      then: warning(after: entry))
   }
 
   // MARK: - Entries

@@ -60,8 +60,9 @@ struct TodayScreen: View {
         .bareRow(below: Theme.Space.x14)
       DayCard(summary: summary, onBrief: { brief(summary.now) })
         .bareRow(below: Theme.Space.x14)
-      upcoming(summary)
+      // The closest deadline is always on top, and a missed one is closest of all.
       needsYou(summary)
+      upcoming(summary)
       doneToday(summary)
       historyButton
     }

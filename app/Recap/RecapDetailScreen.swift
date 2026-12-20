@@ -19,6 +19,7 @@ struct RecapDetailScreen: View {
   /// Times changed in the picker, by action index.
   @State private var chosenTimes: [Int: Date] = [:]
   @State private var pickingIndex: PickedAction?
+  @State private var fixing: TappedWord?
 
   init(store: RecapStore, recapID: UUID, items: ItemStore = AppRuntime.shared.store) {
     self.store = store
@@ -59,6 +60,12 @@ struct RecapDetailScreen: View {
     }
     .tint(Theme.accent)
     .preferredColorScheme(.dark)
+    .sheet(item: $fixing) { tapped in
+      FixWordSheet(word: tapped.word, saveTitle: "Save") { meant, remember in
+        if remember { WordFixStore.shared.learn(tapped.word, meant: meant) }
+        store.fix(recapID, heard: tapped.word, meant: meant)
+      }
+    }
     .sheet(item: $pickingIndex) { picked in
       FollowUpTimeSheet(date: picked.date) { chosenTimes[picked.index] = $0 }
     }
@@ -164,7 +171,7 @@ struct RecapDetailScreen: View {
             }
           )
         }
-        TranscriptPanel(text: recap.transcript, expanded: $showsTranscript)
+        TranscriptPanel(text: recap.transcript, expanded: $showsTranscript) { fixing = TappedWord(word: $0) }
       }
       .padding(.horizontal, Theme.Space.gutter)
       .padding(.top, Theme.Space.x8)
@@ -389,16 +396,39 @@ private struct SummarisingPanel: View {
 private struct TranscriptPanel: View {
   let text: String
   @Binding var expanded: Bool
+  let onTapWord: (String) -> Void
+  @State private var fixes = false
 
   var body: some View {
     DisclosureGroup(isExpanded: $expanded) {
-      Text(text.isEmpty ? "Nothing was heard." : text)
-        .textRole(.body)
-        .foregroundStyle(Theme.soft)
-        .textSelection(.enabled)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, Theme.Space.x12)
+      VStack(alignment: .leading, spacing: Theme.Space.x12) {
+        if !text.isEmpty {
+          Button { fixes.toggle() } label: {
+            Label(fixes ? "Done fixing" : "Fix a word", systemImage: fixes ? "checkmark" : "character.cursor.ibeam")
+              .textRole(.button)
+              .foregroundStyle(Theme.accent)
+              .frame(minHeight: Theme.Size.touch)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(PressStyle())
+          .accessibilityHint("Lets you tap a misheard word to correct it.")
+        }
+        if fixes {
+          // In pieces: an hour of talk as one text with every word a link is slow to lay out.
+          ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+            TappableWords(text: piece, onTap: onTapWord)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        } else {
+          Text(text.isEmpty ? "Nothing was heard." : text)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .textRole(.body)
+      .foregroundStyle(Theme.soft)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.top, Theme.Space.x12)
     } label: {
       HStack(spacing: Theme.Space.x8) {
         Text("Transcript")
@@ -415,6 +445,13 @@ private struct TranscriptPanel: View {
     .padding(.vertical, Theme.Space.x6)
     .padding(.horizontal, Theme.Space.x18)
     .glassPanel()
+  }
+
+  private var pieces: [String] {
+    let words = text.split(whereSeparator: { $0.isWhitespace })
+    return stride(from: 0, to: words.count, by: 80).map {
+      words[$0..<min($0 + 80, words.count)].joined(separator: " ")
+    }
   }
 
   private var wordCount: Int {

@@ -73,6 +73,10 @@ struct RootView: View {
       default: break
       }
     }
+    // "Scan bill" by voice or from the widget: the scanner is on the Money page.
+    .onChange(of: capture.wantsBill, initial: true) { _, wanted in
+      if wanted { tabChoice.wrappedValue = .money }
+    }
     .sheet(item: $capture.mode) { mode in
       CaptureScreen(
         mode: mode,
@@ -80,9 +84,6 @@ struct RootView: View {
           // Kept as a card, not a client: most cards come from booths and visits.
           runtime.cards.add(fields, photo: photo, back: back)
           tab = .cards
-        },
-        onBill: { paise, merchant, date, isBusiness in
-          runtime.money.addFromBill(totalPaise: paise, merchant: merchant, date: date, isBusiness: isBusiness)
         },
         onPhotoNote: { text, data in runtime.savePhotoNote(text: text, imageData: data) },
         onClose: { capture.mode = nil })
@@ -101,16 +102,15 @@ struct RootView: View {
     case .clients:
       ClientsScreen(store: runtime.clients, speak: { text in conversation.speakBrief(text) })
     case .money:
-      MoneyScreen(store: runtime.money)
+      MoneyScreen(store: runtime.money, capture: capture)
     case .more:
       MoreScreen(
-        tab: tabChoice, recaps: runtime.recaps, cards: runtime.cards, exhibitions: exhibitions,
-        onCapture: { capture.mode = $0 })
+        tab: tabChoice, recaps: runtime.recaps, cards: runtime.cards, exhibitions: exhibitions)
     case .ask:
       // Not aloud during a meeting: the answer would land in its transcript.
       AskScreen(engine: runtime.ask, speak: { if !runtime.recaps.isRecording { conversation.speakBrief($0) } })
     case .notes:
-      NotesScreen(store: store)
+      NotesScreen(store: store, onPhotoNote: { capture.mode = .photoNote })
     case .ideas:
       IdeasScreen(store: runtime.ideas)
     case .places:
@@ -171,10 +171,12 @@ struct RootView: View {
       return
     }
     guard showListening else { return }
+    // A word is being corrected: the screen stays until that is done.
+    if conversation.fixing != nil { return }
     // A question, choice, answer or refusal has something to read or tap: the user closes it.
     if needsReading(conversation.lastOutcome) { return }
     try? await Task.sleep(nanoseconds: UInt64(Theme.Motion.listeningLinger * 1_000_000_000))
-    if Task.isCancelled { return }
+    if Task.isCancelled || conversation.fixing != nil { return }
     hideListening()
   }
 

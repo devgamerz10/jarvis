@@ -107,7 +107,7 @@ final class RecapStore: ObservableObject {
 
     let endedAt = Date()
     let heard = recordingLanguage == .gujarati ? await gujarati.stop() : await recorder.stop()
-    let transcript = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+    let transcript = WordFixStore.shared.apply(heard.trimmingCharacters(in: .whitespacesAndNewlines))
     let began = startedAt ?? endedAt
     let title = recordingTitle ?? RecapTitle.fallback(startedAt: began, calendar: .current)
     startedAt = nil
@@ -188,6 +188,12 @@ final class RecapStore: ObservableObject {
     guard !cleaned.isEmpty, var recap = recaps.first(where: { $0.id == id }) else { return }
     recap.title = cleaned
     replace(recap)
+  }
+
+  /// Puts one misheard word right everywhere in the recap.
+  func fix(_ id: UUID, heard: String, meant: String) {
+    guard let recap = recap(id) else { return }
+    replace(recap.fixing(heard, to: meant))
   }
 
   func toggleAction(_ id: UUID, index: Int) {

@@ -1,4 +1,4 @@
-// Capture, shown as a sheet: take or choose a photo of a business card, a bill
+// Capture, shown as a sheet: take or choose a photo of a business card
 // or anything for a photo note; Jarvis reads the text on the phone and fills in
 // the fields; the person checks them and saves. Results go back through the
 // closures; this screen writes to no store itself.
@@ -11,7 +11,6 @@ import UIKit
 
 struct CaptureScreen: View {
   let onCard: (_ fields: CardFields, _ photo: Data?, _ back: Data?) -> Void
-  let onBill: (_ totalPaise: Int, _ merchant: String, _ date: Date, _ isBusiness: Bool) -> Void
   let onPhotoNote: (_ text: String, _ imageData: Data) -> Void
   let onClose: () -> Void
 
@@ -25,14 +24,12 @@ struct CaptureScreen: View {
 
   /// Save hands the result to the matching closure, then calls `onClose`.
   init(
-    mode: CaptureCommand,
+    mode: CaptureMode,
     onCard: @escaping (_ fields: CardFields, _ photo: Data?, _ back: Data?) -> Void = { _, _, _ in },
-    onBill: @escaping (_ totalPaise: Int, _ merchant: String, _ date: Date, _ isBusiness: Bool) -> Void = { _, _, _, _ in },
     onPhotoNote: @escaping (_ text: String, _ imageData: Data) -> Void = { _, _ in },
     onClose: @escaping () -> Void
   ) {
     self.onCard = onCard
-    self.onBill = onBill
     self.onPhotoNote = onPhotoNote
     self.onClose = onClose
     _model = StateObject(wrappedValue: CaptureModel(mode: mode))
@@ -114,7 +111,6 @@ struct CaptureScreen: View {
       }
       .buttonStyle(PressStyle())
       .accessibilityHint("Photographs the back of the card and adds what the front did not have.")
-    case .bill: BillPanel(form: $model.bill)
     case .photoNote: NotePanel(text: $model.noteText)
     }
   }
@@ -155,7 +151,6 @@ struct CaptureScreen: View {
   private var heading: String {
     switch model.mode {
     case .card: return "Details read from the card"
-    case .bill: return "Bill read from the photo"
     case .photoNote: return "Photo note"
     }
   }
@@ -163,7 +158,6 @@ struct CaptureScreen: View {
   private var thing: String {
     switch model.mode {
     case .card: return "the card"
-    case .bill: return "the bill"
     case .photoNote: return "the photo"
     }
   }
@@ -171,7 +165,6 @@ struct CaptureScreen: View {
   private var photoLabel: String {
     switch model.mode {
     case .card: return "Photo of the card"
-    case .bill: return "Photo of the bill"
     case .photoNote: return "Photo for the note"
     }
   }
@@ -179,7 +172,6 @@ struct CaptureScreen: View {
   private var saveTitle: String {
     switch model.mode {
     case .card: return "Save card"
-    case .bill: return "Save bill"
     case .photoNote: return "Save note"
     }
   }
@@ -203,7 +195,6 @@ struct CaptureScreen: View {
       if model.readNothing { return CapturePhrases.nothingRead }
       switch model.mode {
       case .card: return "Check the details, then save."
-      case .bill: return "Check the amount, then save."
       case .photoNote: return "Check the text, then save."
       }
     }
@@ -254,10 +245,6 @@ struct CaptureScreen: View {
     switch model.mode {
     case .card:
       onCard(model.card.fields, model.photoData(), model.backData())
-    case .bill:
-      guard let paise = model.bill.paise, paise > 0 else { return }
-      let merchant = model.bill.merchant.trimmingCharacters(in: .whitespacesAndNewlines)
-      onBill(paise, merchant, model.bill.date, model.bill.isBusiness)
     case .photoNote:
       guard let data = model.photoData() else { return }
       onPhotoNote(model.noteText.trimmingCharacters(in: .whitespacesAndNewlines), data)
