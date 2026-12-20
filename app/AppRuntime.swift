@@ -192,7 +192,8 @@ final class AppRuntime {
   func resync() {
     // Only on screen: the model is large, and a background launch has little memory.
     if UIApplication.shared.applicationState == .active { NeuralVoice.shared.prepare()
-      GujaratiPack.shared.prepare() }
+      GujaratiPack.shared.prepare()
+      Brain.shared.resume() }
     if sessionIsFree { listener.refreshRoute() }
     store.rollForward(now: Date())
     syncTask?.cancel()

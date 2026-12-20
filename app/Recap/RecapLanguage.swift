@@ -33,6 +33,6 @@ enum GujaratiPhrases {
   static let filesFailed = "I could not get the Gujarati files. Check the internet and try again."
   static let gettingFiles = "Getting the Gujarati files\u{2026}"
   /// Shown on the recap in place of a summary.
-  static let noSummary = "The phone could not summarise this Gujarati meeting. The transcript is saved."
+  static let noSummary = "No summary yet. Download the Gujarati notes model in Status, then tap Write summary. The transcript is saved."
   static let saved = "Meeting saved. I could not summarise the Gujarati."
 }

@@ -145,6 +145,26 @@ final class RecapStore: ObservableObject {
     return RecapPhrases.saved(points: recap.summary.count, actions: recap.actions.count)
   }
 
+  /// Writes the summary of a saved recap that has none, for example one recorded before
+  /// the language model was downloaded.
+  func summariseAgain(_ id: UUID) async {
+    guard summarisingID == nil, !isRecording, let recap = recap(id) else { return }
+    summarisingID = id
+    defer { summarisingID = nil }
+    let inGujarati = Gujarati.isGujarati(recap.transcript)
+    let result = await recapper.summarise(recap.transcript, gujarati: inGujarati)
+    guard var latest = self.recap(id) else { return }
+    if result.summary.isEmpty {
+      latest.note = inGujarati ? GujaratiPhrases.noSummary : result.note
+    } else {
+      latest.summary = result.summary
+      latest.actions = result.actions
+      latest.doneActions = []
+      latest.note = nil
+    }
+    replace(latest)
+  }
+
   /// Lets go of the microphone briefly (while Jarvis listens for a command).
   func holdMicrophone() {
     recorder.hold()

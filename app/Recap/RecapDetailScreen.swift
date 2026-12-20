@@ -139,6 +139,14 @@ struct RecapDetailScreen: View {
           SummarisingPanel()
         } else if recap.summary.isEmpty {
           RecapNotePanel(text: recap.note ?? RecapPhrases.summaryUnavailable)
+          Button {
+            Task { await store.summariseAgain(recap.id) }
+          } label: {
+            Label("Write summary", systemImage: "text.badge.checkmark")
+              .frame(maxWidth: .infinity, minHeight: 44)
+          }
+          .buttonStyle(.borderedProminent)
+          .disabled(store.summarisingID != nil || store.isRecording)
         } else {
           SummaryPanel(points: recap.summary)
         }

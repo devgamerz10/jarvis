@@ -49,7 +49,11 @@ struct Recapper {
 
   func summarise(_ transcript: String, gujarati: Bool = false) async -> Result {
     let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty, Self.isAvailable else { return .failed }
+    guard !text.isEmpty else { return .failed }
+    if gujarati, let local = await Brain.shared.notes(from: text) {
+      return finish(points: local.points, actions: local.tasks)
+    }
+    guard Self.isAvailable else { return .failed }
 
     // Gujarati letters cost the model several times more room than English ones.
     let chunks = Chunker.chunks(of: text, maxCharacters: gujarati ? Self.chunkCharacters / 4 : Self.chunkCharacters)

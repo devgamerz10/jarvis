@@ -79,6 +79,21 @@ final class NeuralVoice: @unchecked Sendable {
     }
   }
 
+  /// Lets go of the voices to make room; `prepare()` loads them again.
+  func release() async {
+    await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+      queue.async { [self] in
+        engine = nil
+        gujarati = nil
+        gujaratiTried = false
+        lock.lock()
+        if case .ready = state { state = .idle }
+        lock.unlock()
+        cont.resume()
+      }
+    }
+  }
+
   /// The sentence as audio, or nil when the voice is not ready, fails, or takes longer
   /// than `ceiling` seconds. A late answer is thrown away.
   func synthesize(_ text: String, ceiling: Double) async -> Clip? {

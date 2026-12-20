@@ -22,6 +22,15 @@ if [ ! -f voicemodel/vits-mimic3-gu_IN-cmu-indic_low/gu_IN-cmu-indic_low.onnx ];
   tar xjf gujarati.tar.bz2 -C voicemodel
   rm gujarati.tar.bz2
 fi
+# llama.cpp, pinned: its interface changes often.
+if [ ! -d vendor/build-apple/llama.xcframework ]; then
+  mkdir -p vendor
+  curl -fL --retry 3 -o llama.zip \
+    https://github.com/ggml-org/llama.cpp/releases/download/b13526/llama-b13526-xcframework.zip
+  echo "5e0f93927309dd54248778bef5f442d78cc8fe85502e3eba803a43c803d45e8e  llama.zip" | shasum -a 256 -c -
+  unzip -q llama.zip -d vendor
+  rm llama.zip
+fi
 ls -la voicemodel/kokoro-en-v0_19
 test -d voicemodel/kokoro-en-v0_19/espeak-ng-data || { echo "Voice model is incomplete"; exit 1; }
 
@@ -48,6 +57,8 @@ app=build/Build/Products/Release-iphoneos/Jarvis.app
 test -f "$app/Jarvis" || { echo "App executable is missing"; exit 1; }
 
 test -f "$app/voicemodel/kokoro-en-v0_19/model.onnx" || { echo "Voice model is missing from the app"; exit 1; }
+
+test -f "$app/Frameworks/llama.framework/llama" || { echo "The language model library is missing from the app"; exit 1; }
 
 test -f "$app/PlugIns/JarvisLive.appex/JarvisLive" || { echo "Dynamic Island extension is missing"; exit 1; }
 

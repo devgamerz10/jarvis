@@ -13,6 +13,7 @@ struct StatusScreen: View {
   @AppStorage("speakBack") private var speakBack = true
   @ObservedObject private var gujaratiPack = GujaratiPack.shared
   @StateObject private var offline = OfflineStatus()
+  @ObservedObject private var brain = Brain.shared
   @AppStorage(NeuralVoice.enabledKey) private var naturalVoice = true
   @AppStorage(NeuralVoice.voiceKey) private var voiceIndex = NeuralVoice.defaultVoice
   @AppStorage("meetingLead") private var meetingLead = 10
@@ -171,6 +172,20 @@ struct StatusScreen: View {
         Image(systemName: offline.isOffline ? "airplane" : "checkmark.circle.fill")
           .foregroundStyle(Theme.accent)
           .accessibilityHidden(true)
+      }
+      SettingRow(title: "Gujarati notes model", detail: brain.detail) {
+        switch brain.state {
+        case .missing, .failed:
+          Button("Download") { brain.download() }
+            .buttonStyle(.bordered)
+            .tint(Theme.accent)
+        case .downloading, .checking:
+          ProgressView()
+        case .ready:
+          Image(systemName: "checkmark.circle.fill")
+            .foregroundStyle(Theme.accent)
+            .accessibilityLabel("Ready")
+        }
       }
       SettingRow(title: "Gujarati", detail: gujaratiPack.detail) {
         if gujaratiPack.state == .fetching {

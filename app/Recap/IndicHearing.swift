@@ -79,6 +79,17 @@ final class IndicHearing: @unchecked Sendable {
     }
   }
 
+  /// Lets go of both models to make room; the next use loads them again.
+  func release() async {
+    await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+      queue.async { [self] in
+        recognizer = nil
+        teller = nil
+        cont.resume()
+      }
+    }
+  }
+
   /// Loads both models ahead of time, so the first Gujarati sentence does not wait for them.
   func warm() {
     queue.async { [self] in
