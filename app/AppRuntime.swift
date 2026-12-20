@@ -17,6 +17,7 @@ final class AppRuntime {
   let metaStart = MetaStart()
   let glassesButton = GlassesButton()
   let keeper = BackgroundKeeper()
+  private var prepWatch: Set<AnyCancellable> = []
   let conversation: Conversation
   let island: Island
   let clients = ClientStore()
@@ -55,8 +56,17 @@ final class AppRuntime {
     notifier.soundName = { [speaker] alert in speaker.alertFile(for: alert) }
     store.onChange = { [weak self] _ in self?.resync() }
     places.onChange = { [weak self] in self?.resync() }
-    notifier.reserved = { [places] in places.groups.count }
-    notifier.afterSync = { [places] in await places.schedule() }
+    notifier.reserved = { [places] in places.groups.count + PrepScheduler.most }
+    notifier.afterSync = { [weak self, places] in
+      await places.schedule()
+      await self?.schedulePrep()
+    }
+    // A new note or a saved meeting changes what the next briefing should say.
+    clients.$notes.map { _ in () }.merge(with: clients.$clients.map { _ in () }, recaps.$recaps.map { _ in () })
+      .dropFirst(3)
+      .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+      .sink { [weak self] in Task { @MainActor in await self?.schedulePrep() } }
+      .store(in: &prepWatch)
     notifier.onPlaceDone = { [places] group in places.finishGroup(group) }
     metaStart.onInvoked = { [weak self] in self?.conversation.start() }
     glassesButton.onPress = { [weak self] in self?.conversation.start() }
@@ -145,6 +155,14 @@ final class AppRuntime {
     guard let folder else { return }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try? imageData.write(to: folder.appendingPathComponent(item.id.uuidString + ".jpg"), options: .atomic)
+  }
+
+  /// The briefings for the coming meetings, as notifications a little before each.
+  private func schedulePrep() async {
+    await PrepScheduler.schedule(
+      Prep.upcoming(
+        store.items, clients: clients.clients, notes: clients.notes, recaps: recaps.recaps,
+        now: Date(), calendar: .current))
   }
 
   /// Nobody is using the audio session: no conversation, no speech, no meeting being

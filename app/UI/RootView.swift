@@ -85,7 +85,9 @@ struct RootView: View {
   private var currentTab: some View {
     switch tab {
     case .today:
-      TodayScreen(store: store, listener: listener, speaker: speaker, conversation: conversation)
+      TodayScreen(
+        store: store, listener: listener, speaker: speaker, conversation: conversation,
+        clients: runtime.clients, recaps: runtime.recaps)
     case .clients:
       ClientsScreen(store: runtime.clients, speak: { text in conversation.speakBrief(text) })
     case .money:

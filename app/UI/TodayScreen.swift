@@ -12,7 +12,10 @@ struct TodayScreen: View {
   @ObservedObject var listener: Listener
   let speaker: Speaker
   let conversation: Conversation
+  @ObservedObject var clients: ClientStore
+  @ObservedObject var recaps: RecapStore
 
+  @State private var briefed: Client?
   @State private var editing: Item?
   @State private var showHistory = false
   @State private var pendingDelete: Item?
@@ -42,6 +45,17 @@ struct TodayScreen: View {
       TodayHeader(now: summary.now, mood: mood(summary), isBluetooth: listener.isBluetooth)
         .padding(.top, Theme.Space.x12)
         .bareRow(below: Theme.Space.x14)
+      if let prep = Prep.current(
+        store.items, clients: clients.clients, notes: clients.notes, recaps: recaps.recaps,
+        now: summary.now, calendar: .current)
+      {
+        PrepCard(
+          prep: prep, now: summary.now,
+          onHear: { conversation.speakBrief(prep.spoken) },
+          onOpenClient: { briefed = prep.client }
+        )
+        .bareRow(below: Theme.Space.x14)
+      }
       Headline(next: summary.next, now: summary.now)
         .bareRow(below: Theme.Space.x14)
       DayCard(summary: summary, onBrief: { brief(summary.now) })
@@ -54,6 +68,11 @@ struct TodayScreen: View {
     .bareList()
     .sheet(isPresented: $showHistory) {
       HistoryScreen(store: store)
+    }
+    .sheet(item: $briefed) { client in
+      NavigationStack {
+        ClientBriefScreen(store: clients, clientID: client.id, speak: { conversation.speakBrief($0) })
+      }
     }
   }
 
