@@ -17,7 +17,9 @@ final class BackgroundKeeper {
 
   /// Starts the silent stream. Safe to call twice.
   func start() {
-    guard !isRunning else { return }
+    // The engine can stop by itself when the route changes; the flag alone would lie.
+    guard !(isRunning && engine.isRunning) else { return }
+    isRunning = false
     let session = AVAudioSession.sharedInstance()
     do {
       try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])

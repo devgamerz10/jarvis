@@ -140,7 +140,11 @@ private final class Resampler {
 
   func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
     if buffer.format == target { return buffer }
-    if converter == nil { converter = AVAudioConverter(from: buffer.format, to: target) }
+    if converter == nil {
+      converter = AVAudioConverter(from: buffer.format, to: target)
+      // Without this the first samples of each buffer are held back.
+      converter?.primeMethod = .none
+    }
     guard let converter else { return nil }
     let ratio = target.sampleRate / buffer.format.sampleRate
     let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
@@ -223,9 +227,13 @@ enum NewTranscriberProbe {
     } catch {
       lines.append("Finishing: \(error.localizedDescription)")
     }
-    // The last words arrive a moment after the audio ends.
-    try? await Task.sleep(nanoseconds: 800_000_000)
-    reader.cancel()
+    // The results end by themselves once the input is finished; three seconds is the ceiling.
+    let ceiling = Task {
+      try? await Task.sleep(nanoseconds: 3_000_000_000)
+      reader.cancel()
+    }
+    await reader.value
+    ceiling.cancel()
     Mic.close()
 
     let result = text.snapshot

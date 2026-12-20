@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import JarvisCore
+import UIKit
 import UserNotifications
 
 @MainActor
@@ -146,6 +147,13 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     didReceive response: UNNotificationResponse
   ) async {
     let action = response.actionIdentifier
+    // "Call Rao" said from the Action Button: the tap is what lets iOS open the phone.
+    if let text = response.notification.request.content.userInfo[Reach.linkKey] as? String,
+      let link = URL(string: text)
+    {
+      await Task { @MainActor in _ = await UIApplication.shared.open(link) }.value
+      return
+    }
     if action == PlaceStore.doneActionID,
       let group = response.notification.request.content.userInfo[PlaceStore.groupKey] as? String
     {

@@ -84,7 +84,7 @@ final class AppRuntime {
     ) { [weak self] _ in
       Task { @MainActor in
         // Touching the audio session while Jarvis speaks makes the voice break up.
-        guard let self, self.conversation.phase == .idle, !self.speaker.isBusy else { return }
+        guard let self, self.sessionIsFree else { return }
         self.listener.refreshRoute()
       }
     }
@@ -120,6 +120,9 @@ final class AppRuntime {
     if let command = MoneyCommand.parse(text) {
       return money.handle(command, now: now)
     }
+    if let command = ReachCommand.parse(text) {
+      return await Reach.handle(command, clients: clients.clients, cards: cards.cards, now: now)
+    }
     if let command = ClientCommand.parse(text) {
       return clients.handle(command, now: now)
     }
@@ -139,15 +142,21 @@ final class AppRuntime {
     try? imageData.write(to: folder.appendingPathComponent(item.id.uuidString + ".jpg"), options: .atomic)
   }
 
+  /// Nobody is using the audio session: no conversation, no speech, no meeting being
+  /// recorded and no keep-alive stream. Only then may its settings be touched.
+  private var sessionIsFree: Bool {
+    conversation.phase == .idle && !speaker.isBusy && !recaps.isRecording && !keeper.isRunning
+  }
+
   /// Moves repeating items on, replaces every pending notification at once (with the
   /// spoken sounds already written, the default sound otherwise), then writes any
   /// missing spoken sounds and replaces the notifications again to use them.
   /// Called at launch, after every change, and when the app comes forward.
   func resync() {
-    if conversation.phase == .idle && !speaker.isBusy { listener.refreshRoute() }
+    if sessionIsFree { listener.refreshRoute() }
     store.rollForward(now: Date())
     syncTask?.cancel()
-    syncTask = Task { [store, notifier, speaker] in
+    syncTask = Task { [store, notifier, speaker, conversation] in
       await notifier.refreshAllowed()
       if Task.isCancelled { return }
       // Always reached: no sound file stands between a change and its alerts.
@@ -159,7 +168,8 @@ final class AppRuntime {
         if Task.isCancelled { return }
         if speaker.alertFile(for: alert) != nil { continue }
         // Writing a sound file while a sentence plays makes the voice stutter.
-        while speaker.isBusy {
+        // The same goes for writing while he listens or is about to answer.
+        while speaker.isBusy || conversation.phase != .idle {
           try? await Task.sleep(nanoseconds: 400_000_000)
           if Task.isCancelled { return }
         }

@@ -70,7 +70,8 @@ public struct LiveState: Codable, Hashable, Sendable {
             [0.5, 1, 0.65, 0.85, 0.4],
         ]
         let shape = shapes[((beat % shapes.count) + shapes.count) % shapes.count]
-        let loud = min(1, max(0, level))
+        // Five steps of loudness: a state per tiny change would flood the Live Activity.
+        let loud = (min(1, max(0, level)) * 5).rounded() / 5
         return shape.map { 0.16 + 0.84 * loud * $0 }
     }
 }

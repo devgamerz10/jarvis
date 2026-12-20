@@ -85,6 +85,11 @@ final class PlaceStore: NSObject, ObservableObject, CLLocationManagerDelegate {
       guard let place = PlaceRules.find(spoken, in: places) else {
         return "I do not have a place called \(spoken) yet. When you are there, say: save this place as \(spoken)."
       }
+      // iOS watches a limited number of places; past that a reminder would never fire.
+      let watched = groups.contains { $0.place.id == place.id && $0.onArrive == onArrive }
+      if groups.count >= Self.mostGroups && !watched {
+        return "I am already watching as many places as iOS allows. Finish one of those reminders first."
+      }
       await askPermission()
       addReminder(title: title, placeID: place.id, onArrive: onArrive, now: now)
       let name = Format.capitalized(place.name)
