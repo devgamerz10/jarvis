@@ -14,6 +14,7 @@ struct RootView: View {
   @ObservedObject var metaStart: MetaStart
 
   @ObservedObject private var capture = AppRuntime.shared.capture
+  @StateObject private var exhibitions = ExhibitionStore()
   @State private var tab: RootTab = .today
   /// Whether the last tab change went to the right along the bar.
   @State private var forward = true
@@ -101,7 +102,9 @@ struct RootView: View {
     case .money:
       MoneyScreen(store: runtime.money)
     case .more:
-      MoreScreen(tab: tabChoice, recaps: runtime.recaps, cards: runtime.cards, onCapture: { capture.mode = $0 })
+      MoreScreen(
+        tab: tabChoice, recaps: runtime.recaps, cards: runtime.cards, exhibitions: exhibitions,
+        onCapture: { capture.mode = $0 })
     case .ask:
       // Not aloud during a meeting: the answer would land in its transcript.
       AskScreen(engine: runtime.ask, speak: { if !runtime.recaps.isRecording { conversation.speakBrief($0) } })
@@ -122,6 +125,8 @@ struct RootView: View {
             address: card.fields.address)
           return "\(client.name) is in Clients."
         })
+    case .exhibition:
+      ExhibitionScreen(store: exhibitions, cards: runtime.cards, items: store)
     case .recaps:
       RecapsScreen(store: runtime.recaps)
     case .status:
@@ -187,11 +192,11 @@ struct RootView: View {
 enum RootTab: Hashable {
   case today, clients, money, more
   // Reached from More; the bar keeps More lit while one of these is open.
-  case notes, ideas, recaps, status, cards, places, ask
+  case notes, ideas, recaps, status, cards, places, ask, exhibition
 
   var barTab: RootTab {
     switch self {
-    case .notes, .ideas, .recaps, .status, .cards, .places, .ask: return .more
+    case .notes, .ideas, .recaps, .status, .cards, .places, .ask, .exhibition: return .more
     default: return self
     }
   }

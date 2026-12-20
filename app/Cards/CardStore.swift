@@ -47,7 +47,9 @@ final class CardStore: ObservableObject {
   /// Newest first.
   var newestFirst: [SavedCard] { cards.sorted { $0.scannedAt > $1.scannedAt } }
 
-  func add(_ fields: CardFields, photo: Data?, back: Data? = nil, now: Date = Date()) {
+  /// Returns the new card's id, for callers that point at it (Exhibition mode).
+  @discardableResult
+  func add(_ fields: CardFields, photo: Data?, back: Data? = nil, now: Date = Date()) -> UUID {
     let card = SavedCard(fields: fields, scannedAt: now)
     if let photo, !photo.isEmpty {
       try? photo.write(to: photoURL(card.id), options: .atomic)
@@ -56,6 +58,7 @@ final class CardStore: ObservableObject {
       try? back.write(to: backURL(card.id), options: .atomic)
     }
     commit(cards + [card])
+    return card.id
   }
 
   func delete(_ id: UUID) {

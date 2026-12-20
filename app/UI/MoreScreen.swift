@@ -9,6 +9,7 @@ struct MoreScreen: View {
   @Binding var tab: RootTab
   @ObservedObject var recaps: RecapStore
   @ObservedObject var cards: CardStore
+  @ObservedObject var exhibitions: ExhibitionStore
   let onCapture: (CaptureCommand) -> Void
 
   var body: some View {
@@ -51,6 +52,10 @@ struct MoreScreen: View {
           tab = .cards
         }
         MoreDivider()
+        MoreRow(icon: "person.crop.rectangle.stack", title: "Exhibition mode", detail: exhibitionDetail) {
+          tab = .exhibition
+        }
+        MoreDivider()
         MoreRow(icon: "receipt", title: "Scan a bill", detail: "Adds it to Money") { onCapture(.bill) }
         MoreDivider()
         MoreRow(icon: "camera", title: "Photo note", detail: "A picture and the text in it") {
@@ -70,6 +75,13 @@ struct MoreScreen: View {
     case 1: return "1 card saved. Scan another"
     default: return "\(cards.cards.count) cards saved. Scan another"
     }
+  }
+
+  private var exhibitionDetail: String {
+    if let active = exhibitions.active {
+      return "Open now, \(ExhibitionRules.countWords(active.entries.count))"
+    }
+    return "Scan many cards with a note, then one follow-up list"
   }
 
   private var line: String {
