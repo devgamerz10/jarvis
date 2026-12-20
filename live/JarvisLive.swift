@@ -24,7 +24,7 @@ struct JarvisLive: Widget {
     ActivityConfiguration(for: JarvisActivity.self) { context in
       LockCard(state: context.state)
         .dynamicTypeSize(...DynamicTypeSize.large)
-        .activityBackgroundTint(Look.ground)
+        .activityBackgroundTint(Look.blue)
         .activitySystemActionForegroundColor(.white)
     } dynamicIsland: { context in
       let state = context.state
@@ -86,7 +86,9 @@ struct JarvisLive: Widget {
 }
 
 private enum Look {
-  static let ground = Color(red: 21 / 255, green: 23 / 255, blue: 27 / 255).opacity(0.92)
+  static let blue = Color(red: 47 / 255, green: 75 / 255, blue: 1)
+  static let deep = Color(red: 12 / 255, green: 31 / 255, blue: 181 / 255)
+  static let pale = Color(red: 221 / 255, green: 227 / 255, blue: 1)
 
   static func isLive(_ stage: LiveState.Stage) -> Bool {
     switch stage {
@@ -155,30 +157,73 @@ private struct Hero: View {
   }
 }
 
+/// The card on the Lock Screen, in Jarvis's own blue. Only white and amber read on it.
 private struct LockCard: View {
   let state: LiveState
 
+  private var colour: Color {
+    state.stage == .trouble ? Look.colour(.trouble) : .white
+  }
+
   var body: some View {
-   VStack(spacing: 0) {
-    HStack(spacing: 14) {
-      Face(state: state, size: 46)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(state.label)
-          .font(.system(.headline, design: .rounded))
-          .foregroundStyle(Look.colour(state.stage))
-        Words(state: state)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      Signal(state: state, height: 30)
+    if let since = state.recordingSince {
+      recording(since)
+    } else {
+      talking
     }
-    .padding([.top, .horizontal], 16)
-    IslandButtons(
-              live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted,
-            recordingSince: state.recordingSince)
-      .padding(.horizontal, 16)
-      .padding(.top, 10)
-      .padding(.bottom, 14)
-   }
+  }
+
+  private func recording(_ since: Date) -> some View {
+    HStack(spacing: 12) {
+      Face(state: state, size: 56, ground: Look.pale)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(timerInterval: since...Date.distantFuture, countsDown: false)
+          .font(.system(size: 26, weight: .bold))
+          .fontWidth(.expanded)
+          .monospacedDigit()
+          .lineLimit(1)
+          .minimumScaleFactor(0.6)
+        Text("Recording meeting")
+          .font(.system(size: 14, weight: .semibold))
+          .lineLimit(1)
+      }
+      .foregroundStyle(.white)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Button(intent: StopRecapIntent()) {
+        Text("Stop")
+          .font(.system(size: 15, weight: .bold))
+          .foregroundStyle(Look.deep)
+          .padding(.horizontal, 20)
+          .frame(height: 44)
+          .background(Capsule().fill(Color.white))
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Stop the meeting and save it")
+    }
+    .padding(16)
+  }
+
+  private var talking: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 14) {
+        Face(state: state, size: 46, ground: Look.pale)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(state.label)
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(colour)
+          Words(state: state)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Signal(state: state, height: 30, tint: colour)
+      }
+      .padding([.top, .horizontal], 16)
+      IslandButtons(
+        live: Look.isLive(state.stage), listening: Look.isListening(state.stage), muted: state.muted,
+        onBlue: true)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+    }
   }
 }
 
@@ -200,6 +245,7 @@ private struct Words: View {
 private struct Face: View {
   let state: LiveState
   let size: CGFloat
+  var ground: Color = Look.blue
 
   private var mood: String {
     switch state.stage {
@@ -215,7 +261,7 @@ private struct Face: View {
       .resizable()
       .scaledToFill()
       .frame(width: size, height: size)
-      .background(Color(red: 47 / 255, green: 75 / 255, blue: 1))
+      .background(ground)
       .clipShape(Circle())
       .accessibilityHidden(true)
   }
@@ -227,9 +273,11 @@ private struct Signal: View {
   let height: CGFloat
   /// The left-hand copy: bars while listening, nothing otherwise.
   var barsOnly = false
+  /// On the blue card the usual colours do not show.
+  var tint: Color?
 
   var body: some View {
-    let colour = Look.colour(state.stage)
+    let colour = tint ?? Look.colour(state.stage)
     Group {
       switch state.stage {
       case .ready, .listening:

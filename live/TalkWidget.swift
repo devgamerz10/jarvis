@@ -24,11 +24,12 @@ struct TalkWidget: Widget {
       TalkView()
         // A tap beside the button opens Jarvis and starts listening there.
         .widgetURL(WidgetLook.link("talk"))
-        .jarvisBackdrop()
+        .jarvisBackdrop(WidgetLook.sphere)
     }
     .configurationDisplayName("Speak")
     .description("One tap and Jarvis is listening.")
     .supportedFamilies([.systemSmall, .accessoryCircular])
+    .contentMarginsDisabled()
   }
 }
 
@@ -61,30 +62,22 @@ private struct TalkView: View {
 
   private var small: some View {
     Button(intent: StartIntent()) {
-      VStack(spacing: 0) {
-        HStack(spacing: 6) {
-          WidgetMascot(size: 22)
-          Text("Jarvis")
-            .font(.system(.footnote, design: .rounded).weight(.bold))
-            .foregroundStyle(WidgetLook.soft)
-            .lineLimit(1)
-          Spacer(minLength: 0)
-        }
-        Spacer(minLength: 6)
-        ZStack {
-          Circle()
-            .fill(WidgetLook.blue.opacity(0.16))
-            .frame(width: 80, height: 80)
-          MicDisc(size: 64, flat: mode != .fullColor)
-        }
-        Spacer(minLength: 6)
-        Text("Tap to speak")
-          .font(.system(.caption, design: .rounded).weight(.medium))
-          .foregroundStyle(WidgetLook.muted)
+      ZStack(alignment: .bottomTrailing) {
+        Color.clear
+        Bust(mood: .happy, size: 150)
+          .offset(x: 24, y: 22)
+        Text("Speak")
+          .font(.system(size: 20, weight: .bold))
+          .fontWidth(.expanded)
+          .foregroundStyle(.white)
           .lineLimit(1)
-          .minimumScaleFactor(0.8)
+          .padding(.leading, 16)
+          .padding(.top, 14)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        MicDisc(size: 48, flat: mode != .fullColor)
+          .padding(14)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -94,12 +87,12 @@ private struct TalkView: View {
 
   private var round: some View {
     Button(intent: StartIntent()) {
-      ZStack {
-        AccessoryWidgetBackground()
-        Image(systemName: "mic.fill")
-          .font(.system(size: 24, weight: .semibold))
-          .widgetAccentable()
-      }
+      // A solid disc with the microphone cut out of it, the brightest thing in the row.
+      Image(systemName: "mic.circle.fill")
+        .resizable()
+        .scaledToFit()
+        .widgetAccentable()
+        .contentShape(Circle())
     }
     .buttonStyle(.plain)
     .accessibilityLabel("Talk to Jarvis")

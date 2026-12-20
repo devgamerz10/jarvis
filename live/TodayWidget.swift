@@ -1,5 +1,5 @@
-// "Today": what is next, then the most urgent open tasks, and how many are left.
-// The medium size adds the microphone.
+// "Today": the day as a ruler. Meetings are white, tasks amber, and the mascot
+// stands at the time it is now.
 
 import JarvisCore
 import SwiftUI
@@ -10,170 +10,155 @@ struct TodayWidget: Widget {
     StaticConfiguration(kind: "JarvisToday", provider: JarvisProvider()) { entry in
       TodayWidgetView(entry: entry)
         .widgetURL(WidgetLook.link("today"))
-        .jarvisBackdrop()
+        .jarvisBackdrop(WidgetLook.sphere)
     }
     .configurationDisplayName("Today")
-    .description("What is next, your open tasks and how many are left.")
-    .supportedFamilies([.systemSmall, .systemMedium])
+    .description("Your day on a ruler: meetings, tasks and where you are now.")
+    .supportedFamilies([.systemMedium])
+    .contentMarginsDisabled()
   }
 }
 
 private struct TodayWidgetView: View {
   let entry: JarvisEntry
-  @Environment(\.widgetFamily) private var family
-
-  private var wide: Bool { family == .systemMedium }
 
   var body: some View {
-    HStack(alignment: .center, spacing: 14) {
-      content
-      if wide {
-        VStack(spacing: 6) {
-          MicButton(size: 56)
-          Text("Speak")
-            .font(.system(.caption2, design: .rounded).weight(.semibold))
-            .foregroundStyle(WidgetLook.muted)
-            .lineLimit(1)
-            .accessibilityHidden(true)
+    if entry.state == .ready {
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(alignment: .firstTextBaseline) {
+          Text(WidgetLook.dayNumber(entry.date))
+            .font(.system(size: 26, weight: .bold))
+            .fontWidth(.expanded)
+          Spacer(minLength: 8)
+          Text(summary)
+            .font(.system(size: 14, weight: .semibold))
+            .monospacedDigit()
+            .minimumScaleFactor(0.8)
         }
+        .lineLimit(1)
+        Spacer(minLength: 0)
+        DayRuler(day: entry.day, now: entry.date)
+          .frame(height: 81)
       }
+      .foregroundStyle(.white)
+      .padding(.horizontal, 18)
+      .padding(.vertical, 16)
+    } else {
+      WidgetMessage(text: "Open Jarvis once", detail: "Your day will show here.", detailColour: .white)
     }
   }
 
-  @ViewBuilder
-  private var content: some View {
-    switch entry.state {
-    case .unshared:
-      WidgetMessage(text: "Tap to see today in Jarvis")
-    case .waiting:
-      WidgetMessage(text: "Open Jarvis once", detail: "Your day will show here.")
-    case .ready:
-      if entry.day.open.isEmpty && entry.day.next == nil {
-        WidgetMessage(
-          mood: .happy, text: "Nothing left today",
-          detail: entry.day.done.isEmpty ? "" : "\(entry.day.done.count) done")
-      } else {
-        TodayList(day: entry.day, now: entry.date, rows: wide ? 3 : 2, wide: wide)
-      }
-    }
+  private var summary: String {
+    let meetings = entry.day.today.filter { $0.kind == .meeting && $0.doneAt == nil }.count
+    let tasks = entry.day.open.filter { $0.kind != .meeting }.count
+    var parts: [String] = []
+    if meetings > 0 { parts.append(meetings == 1 ? "1 meeting" : "\(meetings) meetings") }
+    if tasks > 0 { parts.append("\(tasks) to do") }
+    return parts.isEmpty ? "All clear" : parts.joined(separator: ", ")
   }
 }
 
-private struct TodayList: View {
+private struct DayRuler: View {
   let day: WidgetDay
   let now: Date
-  let rows: Int
-  let wide: Bool
 
-  /// The open tasks under the headline: the same order, without the headline itself.
-  private var rest: [Item] {
-    day.open.filter { $0.id != day.next?.id }
+  private static let face: CGFloat = 38
+  private static let labels: CGFloat = 19
+
+  private func hour(_ date: Date) -> Double {
+    let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+    return Double(parts.hour ?? 0) + Double(parts.minute ?? 0) / 60
   }
 
-  private var shownCount: Int { min(rest.count, rows) }
+  private var span: DaySpan {
+    var hours: [Double] = [hour(now)]
+    for item in day.today {
+      if let due = item.due { hours.append(hour(due)) }
+    }
+    return DaySpan(hours: hours)
+  }
 
   var body: some View {
-    let shown = Array(rest.prefix(rows))
-    VStack(alignment: .leading, spacing: 0) {
-      WidgetHeader(title: "Today", note: day.open.isEmpty ? "" : "\(day.open.count) left")
-        .padding(.bottom, 6)
-      headline
-      if !shown.isEmpty {
-        Rectangle()
-          .fill(WidgetLook.line)
-          .frame(height: 1)
-          .padding(.vertical, 7)
-        VStack(alignment: .leading, spacing: 4) {
-          ForEach(shown) { item in
-            TodayRow(item: item, overdue: day.isOverdue(item, now: now), now: now)
-          }
-        }
+    GeometryReader { space in
+      ZStack(alignment: .bottomLeading) {
+        Color.clear
+        ticks(space.size.width)
+        marks(space.size.width)
+        labels(space.size.width)
+        present(space.size.width)
       }
-      Spacer(minLength: 0)
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(spoken)
   }
 
-  @ViewBuilder
-  private var headline: some View {
-    if let next = day.next, let due = next.due {
-      Group {
-        if wide {
-          // One line, so three tasks fit underneath.
-          HStack(alignment: .firstTextBaseline, spacing: 8) {
-            title(next, lines: 1)
-            Spacer(minLength: 4)
-            time(next, due)
-              .layoutPriority(1)
-          }
-        } else {
-          VStack(alignment: .leading, spacing: 1) {
-            time(next, due)
-            title(next, lines: shownCount >= 2 ? 1 : 2)
-          }
-        }
-      }
-      .accessibilityElement(children: .combine)
-      .accessibilityLabel("Next, \(next.title), \(WidgetLook.when(due, now: now))")
-    } else {
-      Text("Nothing more coming up")
-        .font(.system(.subheadline, design: .rounded).weight(.semibold))
-        .foregroundStyle(WidgetLook.soft)
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
+  private func ticks(_ width: CGFloat) -> some View {
+    let span = self.span
+    let halves = (span.to - span.from) * 2
+    let present = hour(now)
+    return ForEach(0..<(halves + 1), id: \.self) { index in
+      let at = Double(span.from) + Double(index) / 2
+      Capsule()
+        .fill(Color.white.opacity(at < present ? 0.3 : 1))
+        .frame(width: 2, height: index % 4 == 0 ? 14 : 8)
+        .offset(x: (width - 2) * CGFloat(span.place(at)), y: -Self.labels)
     }
   }
 
-  private func time(_ next: Item, _ due: Date) -> some View {
-    Label(WidgetLook.when(due, now: now), systemImage: WidgetLook.symbol(next))
-      .font(.system(.caption, design: .rounded).weight(.semibold))
-      .monospacedDigit()
-      .foregroundStyle(WidgetLook.soft)
+  private func marks(_ width: CGFloat) -> some View {
+    let span = self.span
+    return ForEach(day.today) { item in
+      let meeting = item.kind == .meeting
+      let long: CGFloat = meeting ? 22 : 8
+      let x = width * CGFloat(span.place(hour(item.due ?? now)))
+      Capsule()
+        .fill(meeting ? Color.white : WidgetLook.warning)
+        .opacity(item.doneAt == nil ? 1 : 0.4)
+        .frame(width: long, height: 12)
+        .offset(x: min(width - long, x), y: -Self.labels - 19)
+    }
+  }
+
+  private func labels(_ width: CGFloat) -> some View {
+    let span = self.span
+    return ForEach(span.marks, id: \.hour) { mark in
+      label(mark.label, at: mark.hour, span: span, width: width)
+    }
+  }
+
+  private func label(_ text: String, at hour: Int, span: DaySpan, width: CGFloat) -> some View {
+    var alignment: Alignment = .center
+    var x = width * CGFloat(span.place(Double(hour))) - 20
+    if hour == span.from {
+      alignment = .leading
+      x = 0
+    } else if hour == span.to {
+      alignment = .trailing
+      x = width - 40
+    }
+    return Text(text)
+      .font(.system(size: 11, weight: .semibold))
       .lineLimit(1)
-      .minimumScaleFactor(0.8)
+      .fixedSize()
+      .frame(width: 40, alignment: alignment)
+      .offset(x: x)
   }
 
-  private func title(_ next: Item, lines: Int) -> some View {
-    Text(next.title)
-      .font(.system(.headline, design: .rounded))
-      .foregroundStyle(.white)
-      .lineLimit(lines)
-      .minimumScaleFactor(0.85)
-      .privacySensitive()
+  private func present(_ width: CGFloat) -> some View {
+    let middle = width * CGFloat(span.place(hour(now)))
+    let x = min(width - Self.face, max(0, middle - Self.face / 2))
+    return WidgetMascot(size: Self.face, ground: WidgetLook.pale)
+      .overlay(Circle().strokeBorder(Color.white, lineWidth: 3).padding(-3))
+      .offset(x: x, y: -Self.labels - 34)
   }
-}
 
-private struct TodayRow: View {
-  let item: Item
-  let overdue: Bool
-  let now: Date
-
-  var body: some View {
-    HStack(spacing: 7) {
-      Circle()
-        .strokeBorder(overdue ? WidgetLook.warning : WidgetLook.muted, lineWidth: 1.5)
-        .frame(width: 10, height: 10)
-      Text(item.title)
-        .font(.system(.footnote, design: .rounded))
-        .foregroundStyle(.white)
-        .lineLimit(1)
-        .privacySensitive()
-      Spacer(minLength: 4)
-      if let due = item.due {
-        Text(WidgetLook.brief(due, now: now))
-          .font(.system(.caption2, design: .rounded).weight(.medium))
-          .monospacedDigit()
-          .foregroundStyle(overdue ? WidgetLook.warning : WidgetLook.muted)
-          .lineLimit(1)
-          .layoutPriority(1)
-      }
+  private var spoken: String {
+    let left = day.today.filter { $0.doneAt == nil }
+    if left.isEmpty { return "Nothing more on the clock today" }
+    let lines = left.map { item -> String in
+      guard let due = item.due else { return item.title }
+      return item.title + ", " + WidgetLook.clock(due)
     }
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel(label)
-  }
-
-  private var label: String {
-    guard let due = item.due else { return item.title }
-    return item.title + ", " + (overdue ? "overdue since " : "") + WidgetLook.when(due, now: now)
+    return lines.joined(separator: ". ")
   }
 }

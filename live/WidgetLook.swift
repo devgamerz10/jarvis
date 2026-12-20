@@ -1,5 +1,5 @@
 // What every Jarvis widget shares: the colours, the time words, the backdrop,
-// the mascot and the round microphone button.
+// the mascot, the ruler of ticks and the round microphone.
 
 import AppIntents
 import JarvisCore
@@ -7,16 +7,15 @@ import SwiftUI
 import WidgetKit
 
 enum WidgetLook {
-  static let ground = Color(red: 21 / 255, green: 23 / 255, blue: 27 / 255)
-  static let groundTop = Color(red: 30 / 255, green: 34 / 255, blue: 46 / 255)
-  static let blue = Color(red: 64 / 255, green: 156 / 255, blue: 1)
-  static let blueDeep = Color(red: 10 / 255, green: 100 / 255, blue: 230 / 255)
+  static let ink = Color(red: 16 / 255, green: 19 / 255, blue: 31 / 255)
+  static let dark = Color(red: 3 / 255, green: 11 / 255, blue: 31 / 255)
+  static let deep = Color(red: 12 / 255, green: 31 / 255, blue: 181 / 255)
+  static let pale = Color(red: 221 / 255, green: 227 / 255, blue: 1)
+  static let bar = Color(red: 84 / 255, green: 104 / 255, blue: 242 / 255)
   static let sphere = Color(red: 47 / 255, green: 75 / 255, blue: 1)
-  static let soft = Color(red: 213 / 255, green: 219 / 255, blue: 250 / 255)
   static let muted = Color(red: 174 / 255, green: 184 / 255, blue: 232 / 255)
   static let warning = Color(red: 1, green: 208 / 255, blue: 138 / 255)
   static let good = Color(red: 143 / 255, green: 227 / 255, blue: 181 / 255)
-  static let line = Color.white.opacity(0.12)
 
   static func link(_ host: String) -> URL {
     URL(string: WidgetShare.scheme + "://" + host) ?? URL(fileURLWithPath: "/")
@@ -35,6 +34,26 @@ enum WidgetLook {
   /// "1:15 PM", as the app writes a time.
   static func clock(_ date: Date) -> String {
     formatter("h:mm a").string(from: date)
+  }
+
+  /// "1:15", where the half of the day is written beside it or plain from the list.
+  static func shortClock(_ date: Date) -> String {
+    formatter("h:mm").string(from: date)
+  }
+
+  /// "PM"
+  static func half(_ date: Date) -> String {
+    formatter("a").string(from: date)
+  }
+
+  /// "Mon 21"
+  static func dayNumber(_ date: Date) -> String {
+    formatter("EEE d").string(from: date)
+  }
+
+  /// "in 25 min", "10 min late", "Tomorrow", "Fri 18 Dec".
+  static func countdown(_ due: Date, now: Date, calendar: Calendar = .current) -> String {
+    Countdown.words(to: due, now: now, calendar: calendar) ?? day(due, now: now, calendar: calendar)
   }
 
   /// "December"
@@ -80,30 +99,71 @@ enum WidgetLook {
 
 // MARK: - Backdrop
 
-/// Charcoal with a little blue light from the top corner, as in the app.
-struct WidgetBackdrop: View {
-  var body: some View {
-    ZStack {
-      LinearGradient(
-        colors: [WidgetLook.groundTop, WidgetLook.ground],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
-      RadialGradient(
-        colors: [WidgetLook.sphere.opacity(0.34), WidgetLook.sphere.opacity(0)],
-        center: .topLeading, startRadius: 0, endRadius: 190)
-    }
+extension View {
+  /// The ground on the Home Screen; iOS removes it where it does not belong.
+  /// The layouts are measured for text up to the standard size, so larger settings stop there.
+  func jarvisBackdrop(_ colour: Color = WidgetLook.ink) -> some View {
+    dynamicTypeSize(...DynamicTypeSize.large)
+      .containerBackground(for: .widget) { colour }
   }
 }
 
-extension View {
-  /// The dark backdrop on the Home Screen; iOS removes it where it does not belong.
-  /// The layouts are measured for text up to the standard size, so larger settings stop there.
-  func jarvisBackdrop() -> some View {
-    dynamicTypeSize(...DynamicTypeSize.large)
-      .containerBackground(for: .widget) { WidgetBackdrop() }
+/// A block of colour inside a widget. With tinted icons every colour turns white, so
+/// there it is only a pale wash and the words on it stay readable.
+struct WidgetPanel: View {
+  let colour: Color
+  @Environment(\.widgetRenderingMode) private var mode
+
+  var body: some View {
+    Rectangle().fill(mode == .fullColor ? colour : Color.white.opacity(0.16))
+  }
+}
+
+// MARK: - Ruler
+
+/// The time left as ticks that go out one by one. Every fifth is taller.
+struct TickRuler: View {
+  let total: Int
+  let lit: Int
+  let height: CGFloat
+  let colour: Color
+
+  var body: some View {
+    HStack(alignment: .bottom, spacing: 0) {
+      ForEach(0..<total, id: \.self) { index in
+        if index > 0 { Spacer(minLength: 0) }
+        Capsule()
+          .fill(colour.opacity(index < lit ? 1 : 0.3))
+          .frame(width: 3, height: index % 5 == 0 ? height * 1.5 : height)
+      }
+    }
+    .accessibilityHidden(true)
   }
 }
 
 // MARK: - Mascot
+
+/// Head and shoulders, cut out, for standing in a corner of a widget.
+struct Bust: View {
+  enum Mood: String {
+    case calm = "Calm"
+    case happy = "Happy"
+    case oops = "Oops"
+    case sleep = "Sleep"
+  }
+
+  let mood: Mood
+  let size: CGFloat
+
+  var body: some View {
+    Image("Bust" + mood.rawValue)
+      .resizable()
+      .widgetAccentedRenderingMode(.desaturated)
+      .scaledToFit()
+      .frame(width: size, height: size)
+      .accessibilityHidden(true)
+  }
+}
 
 struct WidgetMascot: View {
   enum Mood: String {
@@ -114,6 +174,7 @@ struct WidgetMascot: View {
 
   var mood: Mood = .calm
   let size: CGFloat
+  var ground: Color = WidgetLook.sphere
 
   var body: some View {
     Image((size > 30 ? "Face" : "Tiny") + mood.rawValue)
@@ -121,36 +182,9 @@ struct WidgetMascot: View {
       .widgetAccentedRenderingMode(.desaturated)
       .scaledToFill()
       .frame(width: size, height: size)
-      .background(WidgetLook.sphere)
+      .background(ground)
       .clipShape(Circle())
       .accessibilityHidden(true)
-  }
-}
-
-// MARK: - Header
-
-/// The small title at the top of a widget, with an optional note on the right.
-struct WidgetHeader: View {
-  let title: String
-  var note: String = ""
-
-  var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 6) {
-      Text(title)
-        .font(.system(.footnote, design: .rounded).weight(.bold))
-        .foregroundStyle(WidgetLook.blue)
-        .widgetAccentable()
-        .lineLimit(1)
-      Spacer(minLength: 4)
-      if !note.isEmpty {
-        Text(note)
-          .font(.system(.caption, design: .rounded).weight(.medium))
-          .monospacedDigit()
-          .foregroundStyle(WidgetLook.muted)
-          .lineLimit(1)
-          .minimumScaleFactor(0.75)
-      }
-    }
   }
 }
 
@@ -161,11 +195,11 @@ struct WidgetMessage: View {
   var mood: WidgetMascot.Mood = .calm
   let text: String
   var detail: String = ""
-  var mascot: CGFloat = 40
+  var detailColour: Color = WidgetLook.muted
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      WidgetMascot(mood: mood, size: mascot)
+      WidgetMascot(mood: mood, size: 40)
       VStack(alignment: .leading, spacing: 2) {
         Text(text)
           .font(.system(.subheadline, design: .rounded).weight(.semibold))
@@ -175,12 +209,13 @@ struct WidgetMessage: View {
         if !detail.isEmpty {
           Text(detail)
             .font(.system(.caption, design: .rounded))
-            .foregroundStyle(WidgetLook.muted)
+            .foregroundStyle(detailColour)
             .lineLimit(2)
             .minimumScaleFactor(0.8)
         }
       }
     }
+    .padding(16)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
   }
@@ -188,42 +223,18 @@ struct WidgetMessage: View {
 
 // MARK: - Microphone
 
-/// The round blue microphone: starts Jarvis listening, the same as the Action Button.
-struct MicButton: View {
-  let size: CGFloat
-  @Environment(\.widgetRenderingMode) private var mode
-
-  var body: some View {
-    Button(intent: StartIntent()) {
-      MicDisc(size: size, flat: mode != .fullColor)
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel("Talk to Jarvis")
-  }
-}
-
-/// The disc itself. Tinted and Lock Screen widgets have one colour, so there the
+/// A white disc with a blue microphone. Tinted widgets have one colour, so there the
 /// disc is a pale wash and the microphone stays solid.
 struct MicDisc: View {
   let size: CGFloat
   let flat: Bool
 
-  private var fill: AnyShapeStyle {
-    if flat { return AnyShapeStyle(Color.white.opacity(0.2)) }
-    return AnyShapeStyle(
-      LinearGradient(
-        colors: [WidgetLook.blue, WidgetLook.blueDeep], startPoint: .top, endPoint: .bottom))
-  }
-
   var body: some View {
-    ZStack {
-      Circle().fill(fill)
-      Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1)
-      Image(systemName: "mic.fill")
-        .font(.system(size: size * 0.42, weight: .semibold))
-        .foregroundStyle(.white)
-        .widgetAccentable()
-    }
-    .frame(width: size, height: size)
+    Image(systemName: "mic.fill")
+      .font(.system(size: size * 0.42, weight: .semibold))
+      .foregroundStyle(flat ? Color.white : WidgetLook.deep)
+      .widgetAccentable()
+      .frame(width: size, height: size)
+      .background(Circle().fill(Color.white.opacity(flat ? 0.2 : 1)))
   }
 }

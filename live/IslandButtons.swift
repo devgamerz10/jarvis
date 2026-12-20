@@ -50,8 +50,19 @@ struct IslandButtons: View {
   var muted = false
   /// Set while a meeting records: the row becomes a running clock and a Stop button.
   var recordingSince: Date?
+  /// The Lock Screen card is blue, so there Done is white.
+  var onBlue = false
 
   static let height: CGFloat = 40
+
+  private var doneInk: Color {
+    onBlue ? Color(red: 12 / 255, green: 31 / 255, blue: 181 / 255) : .white
+  }
+
+  private var doneFill: [Color] {
+    if onBlue { return [.white, .white] }
+    return [Color(red: 64 / 255, green: 156 / 255, blue: 1), Color(red: 10 / 255, green: 100 / 255, blue: 230 / 255)]
+  }
 
   var body: some View {
     if let recordingSince {
@@ -111,12 +122,12 @@ struct IslandButtons: View {
           Button(intent: DoneSpeakingIntent()) {
             Label("Done", systemImage: "checkmark")
               .font(.system(.subheadline, design: .rounded).weight(.bold))
-              .foregroundStyle(.white)
+              .foregroundStyle(doneInk)
               .frame(width: 92, height: Self.height)
               .background(
                 Capsule().fill(
                   LinearGradient(
-                    colors: [Color(red: 64 / 255, green: 156 / 255, blue: 1), Color(red: 10 / 255, green: 100 / 255, blue: 230 / 255)],
+                    colors: doneFill,
                     startPoint: .top, endPoint: .bottom)))
               .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
           }

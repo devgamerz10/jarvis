@@ -1,6 +1,6 @@
-// "To do": the checklist for today. Open tasks first, the closest deadline on top
-// (so overdue ones lead), then the ones ticked today, struck through. The ring on
-// an open row ticks it without opening the app.
+// "To do": the closest deadline in a blue panel with the mascot (amber when it is
+// late), then the rest of today, then what was ticked. A ring ticks a task without
+// opening the app. On the Lock Screen, how many are left.
 
 import AppIntents
 import JarvisCore
@@ -34,8 +34,9 @@ struct TodoWidget: Widget {
         .jarvisBackdrop()
     }
     .configurationDisplayName("To do")
-    .description("Today's checklist: what is left and what is done. Tick a task right here.")
-    .supportedFamilies([.systemMedium, .systemLarge])
+    .description("Your closest deadline, then the rest of today. Tick a task right here.")
+    .supportedFamilies([.systemMedium, .systemLarge, .accessoryCircular])
+    .contentMarginsDisabled()
   }
 }
 
@@ -43,144 +44,319 @@ private struct TodoWidgetView: View {
   let entry: JarvisEntry
   @Environment(\.widgetFamily) private var family
 
-  private var large: Bool { family == .systemLarge }
-
   var body: some View {
-    switch entry.state {
-    case .unshared:
-      WidgetMessage(text: "Tap to see your list in Jarvis")
-    case .waiting:
-      WidgetMessage(text: "Open Jarvis once", detail: "Your checklist will show here.")
-    case .ready:
-      if entry.day.open.isEmpty && entry.day.done.isEmpty {
-        WidgetMessage(mood: .happy, text: "All done for today", detail: "Nothing is waiting for you.")
-      } else {
-        TodoList(day: entry.day, now: entry.date, capacity: large ? 8 : 4, rowHeight: large ? 33 : 24)
+    if family == .accessoryCircular {
+      TodoRing(left: entry.day.open.count, done: entry.day.done.count)
+    } else {
+      switch entry.state {
+      case .unshared, .waiting:
+        WidgetMessage(text: "Open Jarvis once", detail: "Your list will show here.")
+      case .ready:
+        if family == .systemLarge {
+          TodoLarge(day: entry.day, now: entry.date)
+        } else {
+          TodoMedium(day: entry.day, now: entry.date)
+        }
       }
     }
   }
 }
 
-private struct TodoList: View {
+// MARK: - Large
+
+private struct TodoLarge: View {
   let day: WidgetDay
   let now: Date
-  /// How many lines fit under the header.
-  let capacity: Int
-  let rowHeight: CGFloat
+  private static let rows = 4
 
-  /// Open first, done last.
-  private var all: [Item] { day.open + day.done }
+  /// Everything but the one in the blue panel: open first, done last.
+  private var rest: [Item] {
+    let others = Array(day.open.dropFirst()) + day.done
+    return Array(others.prefix(Self.rows))
+  }
 
   var body: some View {
-    // "All done" and "+N more" each take one line.
-    let banner = day.open.isEmpty
-    let room = capacity - (banner ? 1 : 0)
-    let cut = all.count > room
-    let shown = Array(all.prefix(cut ? room - 1 : room))
-    let hidden = all.count - shown.count
-    VStack(alignment: .leading, spacing: 0) {
-      WidgetHeader(title: "To do", note: day.counts)
-        .padding(.bottom, 6)
-      if banner {
-        AllDoneLine()
-          .frame(height: rowHeight)
+    VStack(spacing: 0) {
+      TodoHero(day: day, now: now)
+        .frame(height: 158)
+      VStack(spacing: 0) {
+        ForEach(rest) { item in
+          TodoRow(item: item, overdue: day.isOverdue(item, now: now), now: now)
+            .frame(maxHeight: 38)
+        }
+        Spacer(minLength: 0)
+        HStack {
+          Text("\(day.open.count) left today")
+            .foregroundStyle(WidgetLook.muted)
+          Spacer()
+          if !day.done.isEmpty {
+            Text("\(day.done.count) done")
+              .foregroundStyle(WidgetLook.good)
+          }
+        }
+        .font(.system(size: 13, weight: .medium))
+        .monospacedDigit()
+        .lineLimit(1)
       }
-      ForEach(shown) { item in
-        TodoLine(item: item, overdue: day.isOverdue(item, now: now), now: now)
-          .frame(height: rowHeight)
-      }
-      if hidden > 0 {
-        Text("+\(hidden) more")
-          .font(.system(.caption, design: .rounded).weight(.medium))
-          .monospacedDigit()
-          .foregroundStyle(WidgetLook.muted)
-          .lineLimit(1)
-          .padding(.leading, TodoLine.boxWidth + TodoLine.gap)
-          .frame(height: rowHeight)
-      }
-      Spacer(minLength: 0)
+      .padding(.horizontal, 18)
+      .padding(.top, 6)
+      .padding(.bottom, 14)
     }
+  }
+}
+
+/// The panel at the top: the closest deadline, how long is left, and the mascot.
+private struct TodoHero: View {
+  let day: WidgetDay
+  let now: Date
+
+  private var first: Item? { day.open.first }
+  private var late: Bool { first.map { day.isOverdue($0, now: now) } ?? false }
+  private var ink: Color { late ? WidgetLook.dark : .white }
+
+  private var headline: String {
+    guard let first else { return "All clear" }
+    guard let due = first.due else { return "Any time" }
+    return WidgetLook.countdown(due, now: now)
+  }
+
+  private var mood: Bust.Mood {
+    if first == nil { return .sleep }
+    return late ? .oops : .calm
+  }
+
+  var body: some View {
+    ZStack(alignment: .bottomTrailing) {
+      WidgetPanel(colour: late ? WidgetLook.warning : WidgetLook.sphere)
+      Bust(mood: mood, size: 136)
+        .offset(x: 14, y: 22)
+      words
+    }
+    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 24, bottomTrailingRadius: 24))
+  }
+
+  private var words: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(headline)
+        .font(.system(size: 30, weight: .bold))
+        .fontWidth(.expanded)
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+      if let first {
+        HStack(spacing: 0) {
+          TickRing(item: first, colour: ink, size: 24)
+          Text(first.title)
+            .font(.system(size: 16, weight: .semibold))
+            .lineLimit(2)
+            .minimumScaleFactor(0.85)
+            .privacySensitive()
+        }
+        .frame(height: 44)
+        .padding(.top, 4)
+      } else {
+        Text(coming)
+          .font(.system(size: 15, weight: .semibold))
+          .lineLimit(2)
+          .padding(.top, 10)
+          .privacySensitive()
+      }
+      Spacer(minLength: 4)
+      if let due = first?.due {
+        if late {
+          Text("Was due " + WidgetLook.when(due, now: now))
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        } else {
+          TickRuler(total: 30, lit: Countdown.ticks(of: 30, to: due, now: now), height: 12, colour: .white)
+        }
+      }
+    }
+    .foregroundStyle(ink)
+    .padding(.vertical, 16)
+    .padding(.leading, 18)
+    .padding(.trailing, 118)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
-}
 
-private struct AllDoneLine: View {
-  var body: some View {
-    HStack(spacing: TodoLine.gap) {
-      WidgetMascot(mood: .happy, size: 20)
-        .frame(width: TodoLine.boxWidth, alignment: .leading)
-      Text("All done for today")
-        .font(.system(.subheadline, design: .rounded).weight(.semibold))
-        .foregroundStyle(.white)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-      Spacer(minLength: 0)
-    }
+  private var coming: String {
+    guard let next = day.next, let due = next.due else { return "Nothing is waiting for you." }
+    return WidgetLook.when(due, now: now) + ", " + next.title
   }
 }
 
-private struct TodoLine: View {
+// MARK: - Medium
+
+private struct TodoMedium: View {
+  let day: WidgetDay
+  let now: Date
+
+  private var late: Int { day.open.filter { day.isOverdue($0, now: now) }.count }
+  private var shown: [Item] { Array((day.open + day.done).prefix(3)) }
+
+  private var mood: Bust.Mood {
+    if late > 0 { return .oops }
+    return day.open.isEmpty ? .sleep : .calm
+  }
+
+  var body: some View {
+    HStack(spacing: 0) {
+      panel
+      VStack(spacing: 0) {
+        if shown.isEmpty {
+          Text("Nothing left today")
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        ForEach(shown) { item in
+          TodoRow(item: item, overdue: day.isOverdue(item, now: now), now: now, short: true)
+            .frame(maxHeight: 42)
+        }
+        if !shown.isEmpty { Spacer(minLength: 0) }
+      }
+      .padding(.vertical, 16)
+      .padding(.leading, 12)
+      .padding(.trailing, 14)
+    }
+  }
+
+  private var panel: some View {
+    ZStack(alignment: .bottom) {
+      WidgetPanel(colour: late > 0 ? WidgetLook.warning : WidgetLook.sphere)
+      Bust(mood: mood, size: 112)
+        .offset(y: 20)
+      HStack(alignment: .firstTextBaseline, spacing: 5) {
+        Text("\(late > 0 ? late : day.open.count)")
+          .font(.system(size: 30, weight: .bold))
+          .fontWidth(.expanded)
+          .monospacedDigit()
+        Text(late > 0 ? "late" : "left")
+          .font(.system(size: 14, weight: .semibold))
+      }
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
+      .foregroundStyle(late > 0 ? WidgetLook.dark : Color.white)
+      .padding(.horizontal, 14)
+      .padding(.top, 10)
+      .frame(width: 98)
+      .frame(maxHeight: .infinity, alignment: .top)
+      .accessibilityElement(children: .combine)
+    }
+    .frame(width: 98)
+    .clipShape(UnevenRoundedRectangle(bottomTrailingRadius: 24, topTrailingRadius: 24))
+  }
+}
+
+// MARK: - Lock Screen
+
+/// How many are left, inside a ring that fills as tasks are done.
+private struct TodoRing: View {
+  let left: Int
+  let done: Int
+
+  private var share: CGFloat {
+    left + done == 0 ? 1 : CGFloat(done) / CGFloat(left + done)
+  }
+
+  var body: some View {
+    ZStack {
+      AccessoryWidgetBackground()
+      Circle()
+        .stroke(Color.white.opacity(0.28), lineWidth: 5)
+        .padding(2.5)
+      Circle()
+        .trim(from: 0, to: share)
+        .stroke(Color.white, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+        .rotationEffect(.degrees(-90))
+        .padding(2.5)
+        .widgetAccentable()
+      VStack(spacing: 0) {
+        Text("\(left)")
+          .font(.system(size: 22, weight: .bold))
+          .fontWidth(.expanded)
+          .monospacedDigit()
+        Text("left")
+          .font(.system(size: 11, weight: .semibold))
+      }
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
+      .padding(10)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(left) left today, \(done) done")
+  }
+}
+
+// MARK: - Rows
+
+/// The ring that ticks a task without opening the app.
+private struct TickRing: View {
+  let item: Item
+  let colour: Color
+  var size: CGFloat = 22
+
+  var body: some View {
+    Button(intent: TickTaskIntent(taskID: item.id.uuidString)) {
+      Circle()
+        .strokeBorder(colour, lineWidth: 2)
+        .frame(width: size, height: size)
+        .frame(width: 32, alignment: .leading)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .widgetAccentable()
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Mark \(item.title) done")
+  }
+}
+
+private struct TodoRow: View {
   let item: Item
   let overdue: Bool
   let now: Date
-
-  static let boxWidth: CGFloat = 24
-  static let gap: CGFloat = 8
-  private static let ring: CGFloat = 19
+  /// The medium size writes "10:30", without the half of the day.
+  var short = false
 
   private var isDone: Bool { item.doneAt != nil }
 
   var body: some View {
-    HStack(spacing: TodoLine.gap) {
-      box
+    HStack(spacing: 0) {
+      if isDone {
+        Image(systemName: "checkmark.circle.fill")
+          .font(.system(size: 21, weight: .semibold))
+          .foregroundStyle(WidgetLook.good)
+          .frame(width: 32, alignment: .leading)
+          .accessibilityHidden(true)
+      } else {
+        TickRing(item: item, colour: overdue ? WidgetLook.warning : WidgetLook.pale)
+      }
       Text(item.title)
-        .font(.system(.subheadline, design: .rounded).weight(isDone ? .regular : .medium))
-        .strikethrough(isDone, color: WidgetLook.muted)
+        .font(.system(size: 15, weight: .medium))
+        .strikethrough(isDone)
         .foregroundStyle(isDone ? WidgetLook.muted : Color.white)
         .lineLimit(1)
         .privacySensitive()
         .accessibilityLabel(spoken)
-      Spacer(minLength: 4)
-      if !isDone, let due = item.due {
-        HStack(spacing: 3) {
-          if overdue {
-            Image(systemName: "exclamationmark.circle.fill")
-              .font(.system(size: 10, weight: .bold))
-          }
-          Text(WidgetLook.brief(due, now: now))
-            .font(.system(.caption, design: .rounded).weight(.medium))
-            .monospacedDigit()
-            .lineLimit(1)
-        }
-        .foregroundStyle(overdue ? WidgetLook.warning : WidgetLook.muted)
-        .layoutPriority(1)
-        .accessibilityHidden(true)
+      Spacer(minLength: 8)
+      if !isDone {
+        Text(time)
+          .font(.system(size: 13, weight: .medium))
+          .monospacedDigit()
+          .foregroundStyle(overdue ? WidgetLook.warning : WidgetLook.muted)
+          .lineLimit(1)
+          .layoutPriority(1)
+          .accessibilityHidden(true)
       }
     }
-    .opacity(isDone ? 0.6 : 1)
+    .frame(maxHeight: .infinity)
   }
 
-  @ViewBuilder
-  private var box: some View {
-    if isDone {
-      Image(systemName: "checkmark.circle.fill")
-        .font(.system(size: TodoLine.ring, weight: .semibold))
-        .foregroundStyle(WidgetLook.good)
-        .frame(width: TodoLine.boxWidth, alignment: .leading)
-        .accessibilityHidden(true)
-    } else {
-      Button(intent: TickTaskIntent(taskID: item.id.uuidString)) {
-        Circle()
-          .strokeBorder(overdue ? WidgetLook.warning : WidgetLook.soft, lineWidth: 2)
-          .frame(width: TodoLine.ring, height: TodoLine.ring)
-          .frame(width: TodoLine.boxWidth, alignment: .leading)
-          .frame(maxHeight: .infinity)
-          .contentShape(Rectangle())
-          .widgetAccentable()
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Mark \(item.title) done")
-    }
+  private var time: String {
+    guard let due = item.due else { return "Any time" }
+    if short && Calendar.current.isDate(due, inSameDayAs: now) { return WidgetLook.shortClock(due) }
+    return WidgetLook.brief(due, now: now)
   }
 
   private var spoken: String {

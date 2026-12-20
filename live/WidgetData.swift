@@ -23,6 +23,10 @@ struct WidgetDay {
   var done: [Item] = []
   /// The next meeting or reminder still ahead, on any day.
   var next: Item?
+  /// Everything with a time today, open or done, for the ruler of the day.
+  var today: [Item] = []
+  /// When the open ones are due, earliest first.
+  var dues: [Date] = []
 
   init() {}
 
@@ -46,19 +50,16 @@ struct WidgetDay {
     let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
     open = timed.filter { ($0.due ?? now) < tomorrow } + untimed
     next = timed.first { ($0.due ?? now) >= now }
+    today = tasks.filter { item in
+      guard let due = item.due else { return false }
+      return calendar.isDate(due, inSameDayAs: now)
+    }
+    dues = timed.compactMap { $0.due }
   }
 
   func isOverdue(_ item: Item, now: Date) -> Bool {
     guard let due = item.due else { return false }
     return item.doneAt == nil && due < now
-  }
-
-  /// "3 left · 2 done", "3 left", "2 done".
-  var counts: String {
-    var parts: [String] = []
-    if !open.isEmpty || done.isEmpty { parts.append("\(open.count) left") }
-    if !done.isEmpty { parts.append("\(done.count) done") }
-    return parts.joined(separator: " \u{00B7} ")
   }
 }
 
@@ -66,14 +67,21 @@ struct WidgetDay {
 struct WidgetMonth {
   var spentPaise = 0
   var receivedPaise = 0
-  var count = 0
+  /// Spent on each day, from the first of the month to today.
+  var daily: [Int] = []
 
   init() {}
 
   init(money: [WidgetSnapshot.Money], now: Date, calendar: Calendar) {
+    daily = Array(repeating: 0, count: calendar.component(.day, from: now))
     for entry in money where calendar.isDate(entry.date, equalTo: now, toGranularity: .month) {
-      if entry.isIncome { receivedPaise += entry.paise } else { spentPaise += entry.paise }
-      count += 1
+      if entry.isIncome {
+        receivedPaise += entry.paise
+      } else {
+        spentPaise += entry.paise
+        let index = calendar.component(.day, from: entry.date) - 1
+        if daily.indices.contains(index) { daily[index] += entry.paise }
+      }
     }
   }
 }
@@ -100,16 +108,21 @@ struct JarvisEntry: TimelineEntry {
   /// A made-up day for the widget gallery and the first moment before data arrives.
   static func sample(at now: Date) -> JarvisEntry {
     let items = [
-      Item(kind: .reminder, title: "Send the proposal", due: now.addingTimeInterval(-40 * 60), createdAt: now),
-      Item(kind: .meeting, title: "Meet the Rao family", due: now.addingTimeInterval(50 * 60), leadMinutes: 10, createdAt: now),
-      Item(kind: .reminder, title: "Call the printer", due: now.addingTimeInterval(2 * 60 * 60), createdAt: now),
+      Item(kind: .reminder, title: "Send the proposal", due: now.addingTimeInterval(25 * 60), createdAt: now),
+      Item(kind: .meeting, title: "Meet the Rao family", due: now.addingTimeInterval(95 * 60), leadMinutes: 10, createdAt: now),
+      Item(kind: .reminder, title: "Call the printer", due: now.addingTimeInterval(3 * 60 * 60), createdAt: now),
+      Item(kind: .reminder, title: "Order samples", due: nil, createdAt: now),
       Item(kind: .reminder, title: "Pay the electricity bill", due: now.addingTimeInterval(-3 * 60 * 60),
            doneAt: now.addingTimeInterval(-60 * 60), createdAt: now),
     ]
-    let money = [
-      WidgetSnapshot.Money(paise: 1_845_000, isIncome: false, date: now),
-      WidgetSnapshot.Money(paise: 12_500_000, isIncome: true, date: now),
-    ]
+    let spent = [240_000, 610_000, 160_000, 880_000, 400_000, 320_000, 1_040_000, 480_000, 200_000, 490_000]
+    let oneDay: TimeInterval = 24 * 60 * 60
+    var money: [WidgetSnapshot.Money] = []
+    for (index, paise) in spent.enumerated() {
+      let date = now.addingTimeInterval(-Double(index) * oneDay)
+      money.append(WidgetSnapshot.Money(paise: paise, isIncome: false, date: date))
+    }
+    money.append(WidgetSnapshot.Money(paise: 12_500_000, isIncome: true, date: now))
     return JarvisEntry(date: now, snapshot: WidgetSnapshot(items: items, money: money))
   }
 }
@@ -118,7 +131,12 @@ struct JarvisEntry: TimelineEntry {
 struct JarvisProvider: TimelineProvider {
   /// How far ahead entries are made; the timeline is asked for again after the last one.
   private static let ahead: TimeInterval = 36 * 60 * 60
-  private static let mostEntries = 40
+  private static let mostEntries = 20
+  /// Widgets that count down are asked again this often, so the minutes stay right.
+  private static let refresh: TimeInterval = 2 * 60 * 60
+
+  /// The widget says how long is left.
+  var ticking = true
 
   func placeholder(in context: Context) -> JarvisEntry {
     JarvisEntry.sample(at: Date())
@@ -156,12 +174,18 @@ struct JarvisProvider: TimelineProvider {
       moments = Array(moments.prefix(JarvisProvider.mostEntries))
     }
     if midnight > now { moments.append(midnight) }
+    if ticking, let snapshot {
+      let day = WidgetDay(items: snapshot.items, now: now, calendar: calendar)
+      moments += Countdown.moments(dues: day.dues, now: now)
+    }
 
     var dates = [now]
     for moment in moments.sorted() where moment > (dates.last ?? now) {
       dates.append(moment)
     }
     let entries = dates.map { JarvisEntry(date: $0, snapshot: snapshot, calendar: calendar) }
-    completion(Timeline(entries: entries, policy: .atEnd))
+    let policy: TimelineReloadPolicy = ticking
+      ? .after(now.addingTimeInterval(JarvisProvider.refresh)) : .atEnd
+    completion(Timeline(entries: entries, policy: policy))
   }
 }
