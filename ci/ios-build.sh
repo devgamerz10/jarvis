@@ -43,7 +43,7 @@ xcodegen generate
 # The full log goes to a file; the console gets the lines worth reading.
 # PIPESTATUS keeps xcodebuild's own exit code, so a failed build fails the job.
 set +e
-xcodebuild build   -project Jarvis.xcodeproj   -scheme Jarvis   -configuration Release   -destination 'generic/platform=iOS'   -derivedDataPath build   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""   META_APP_ID="${META_APP_ID:-0}" META_CLIENT_TOKEN="${META_CLIENT_TOKEN:-0}" META_TEAM_ID="${META_TEAM_ID:-}"   OTHER_SWIFT_FLAGS='-Xfrontend -warn-long-expression-type-checking=500 -Xfrontend -warn-long-function-bodies=1000'   2>&1 | tee xcodebuild.log   | grep --line-buffered -E "^(Resolve|Fetching|Computing|Checking out|SwiftCompile|SwiftDriver|CompileSwift|Ld|GenerateDSYM|CopySwiftLibs|ProcessXCFramework|ExtractAppIntents|Strip|Copy) |error:|warning:|BUILD "   | cut -c1-200
+xcodebuild build   -project Jarvis.xcodeproj   -scheme Jarvis   -configuration Release   -destination 'generic/platform=iOS'   -derivedDataPath build   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""   CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}"   META_APP_ID="${META_APP_ID:-0}" META_CLIENT_TOKEN="${META_CLIENT_TOKEN:-0}" META_TEAM_ID="${META_TEAM_ID:-}"   OTHER_SWIFT_FLAGS='-Xfrontend -warn-long-expression-type-checking=500 -Xfrontend -warn-long-function-bodies=1000'   2>&1 | tee xcodebuild.log   | grep --line-buffered -E "^(Resolve|Fetching|Computing|Checking out|SwiftCompile|SwiftDriver|CompileSwift|Ld|GenerateDSYM|CopySwiftLibs|ProcessXCFramework|ExtractAppIntents|Strip|Copy) |error:|warning:|BUILD "   | cut -c1-200
 status=${PIPESTATUS[0]}
 set -e
 
@@ -61,6 +61,13 @@ test -f "$app/voicemodel/kokoro-en-v0_19/model.onnx" || { echo "Voice model is m
 test -f "$app/Frameworks/llama.framework/llama" || { echo "The language model library is missing from the app"; exit 1; }
 
 test -f "$app/PlugIns/JarvisLive.appex/JarvisLive" || { echo "Dynamic Island extension is missing"; exit 1; }
+
+# iOS keeps its old list of widgets when a new build carries an old number.
+for plist in "$app/Info.plist" "$app/PlugIns/JarvisLive.appex/Info.plist"; do
+  number=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$plist")
+  echo "$plist is build $number"
+  test "$number" = "${GITHUB_RUN_NUMBER:-1}" || { echo "Wrong build number"; exit 1; }
+done
 
 rm -rf Payload Jarvis.ipa
 mkdir Payload

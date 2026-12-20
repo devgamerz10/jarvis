@@ -35,7 +35,7 @@ targets:
         OTHER_LDFLAGS: "$(inherited) -lc++"
         INFOPLIST_FILE: app/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "0.1.0"
+        MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
@@ -97,10 +97,10 @@ targets:
       - path: shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.devgamerz.jarvis.live
+        PRODUCT_BUNDLE_IDENTIFIER: com.devgamerz.jarvis.widgets
         INFOPLIST_FILE: live/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "0.1.0"
+        MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
