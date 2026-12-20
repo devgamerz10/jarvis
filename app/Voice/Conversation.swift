@@ -153,7 +153,8 @@ final class Conversation: ObservableObject {
       guard !Task.isCancelled else { return }
       lastHeard = text
       mood = .happy
-      await say(sentence, always: false)
+      // An answer he asked for is always spoken; "speak back" is about confirmations.
+      await say(sentence, always: Knowledge.isQuestion(text))
       return
     }
     var heard = await understand(text)

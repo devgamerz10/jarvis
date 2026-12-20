@@ -25,6 +25,8 @@ enum Reach {
       ClientMatch.isClose(spoken, to: person)
         || person.company.map { ClientMatch.isClose(spoken, to: Client(name: $0, createdAt: now)) } == true
     }
+    let rivals = ReachRules.rivals(spoken, among: known)
+    if !rivals.isEmpty { return ReachRules.whichOne(rivals) }
     let withNumber = known.filter { $0.phone != nil }
     guard let person = ClientMatch.best(spoken, in: withNumber) ?? ClientMatch.best(spoken, in: known) else {
       return "I do not know anyone called \(Format.capitalized(spoken)). Add them as a client or scan their card first."

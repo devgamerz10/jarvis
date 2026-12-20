@@ -201,7 +201,15 @@ final class PrepTests: XCTestCase {
     }
 
     func testRecapMentions() {
-        XCTAssertTrue(Prep.mentions(rao, in: recaps[0], clients: clients))    // transcript
+        // A one-word name in a transcript proves nothing; a whole two-word name does.
+        XCTAssertFalse(Prep.mentions(rao, in: recaps[0], clients: clients))
+        let kiran = Client(name: "Kiran Shah", createdAt: now)
+        let spoken = Recap(
+            title: "Factory visit", startedAt: now, endedAt: now,
+            transcript: "Then KIRAN said the order is late. Mr Shah agreed.", summary: ["A point"])
+        XCTAssertTrue(Prep.mentions(kiran, in: spoken, clients: clients + [kiran]))
+        let near = Recap(title: "Visit", startedAt: now, endedAt: now, transcript: "Kirana shop, Shahpur.")
+        XCTAssertFalse(Prep.mentions(kiran, in: near, clients: clients + [kiran]))
         XCTAssertTrue(Prep.mentions(rao, in: recaps[1], clients: clients))    // title
         XCTAssertFalse(Prep.mentions(rao, in: recaps[2], clients: clients))   // "Raopura" only
         XCTAssertFalse(Prep.mentions(mehta, in: recaps[1], clients: clients))

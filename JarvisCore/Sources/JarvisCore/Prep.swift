@@ -265,12 +265,23 @@ public enum Prep: Sendable {
         if name.isEmpty { return false }
         let written = ClientMatch.words(([recap.title] + recap.summary + recap.actions).joined(separator: " "))
         if name.allSatisfy({ has($0, in: written) }) { return true }
-        let heard = tokens(recap.transcript)
-        return name.allSatisfy { heard.contains($0) }
+        // One word ("Rao") turns up in too many meetings to prove this one was his.
+        guard name.count >= 2 else { return false }
+        return name.allSatisfy { heard($0, in: recap.transcript) }
     }
 
-    private static func tokens(_ text: String) -> Set<String> {
-        Set(text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted))
+    /// The word as a whole word of the transcript, found without copying the transcript:
+    /// this runs while the Today screen draws.
+    private static func heard(_ word: String, in text: String) -> Bool {
+        var from = text.startIndex
+        while let found = text.range(of: word, options: .caseInsensitive, range: from..<text.endIndex) {
+            let before = found.lowerBound == text.startIndex ? nil : text[text.index(before: found.lowerBound)]
+            let after = found.upperBound == text.endIndex ? nil : text[found.upperBound]
+            let inside = { (c: Character?) in c.map { $0.isLetter || $0.isNumber } ?? false }
+            if !inside(before) && !inside(after) { return true }
+            from = found.upperBound
+        }
+        return false
     }
 
     // MARK: - Wording

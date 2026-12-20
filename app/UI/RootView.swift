@@ -95,7 +95,8 @@ struct RootView: View {
     case .more:
       MoreScreen(tab: tabChoice, recaps: runtime.recaps, cards: runtime.cards, onCapture: { capture.mode = $0 })
     case .ask:
-      AskScreen(engine: runtime.ask, speak: { conversation.speakBrief($0) })
+      // Not aloud during a meeting: the answer would land in its transcript.
+      AskScreen(engine: runtime.ask, speak: { if !runtime.recaps.isRecording { conversation.speakBrief($0) } })
     case .notes:
       NotesScreen(store: store)
     case .ideas:

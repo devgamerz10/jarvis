@@ -23,6 +23,17 @@ final class ReachTests: XCTestCase {
         XCTAssertNil(ReachCommand.parse("call the client when I reach the office"))
     }
 
+    func testASharedNameAsksWhichOne() {
+        let now = Date(timeIntervalSince1970: 0)
+        let dharmesh = Client(name: "Dharmesh Patel", createdAt: now)
+        let ramesh = Client(name: "Ramesh Patel", createdAt: now)
+        XCTAssertEqual(ReachRules.rivals("patel", among: [dharmesh, ramesh]), ["Dharmesh Patel", "Ramesh Patel"])
+        XCTAssertEqual(ReachRules.rivals("ramesh patel", among: [ramesh]), [])
+        XCTAssertEqual(ReachRules.rivals("patel", among: [dharmesh, dharmesh]), [])
+        let patel = Client(name: "Patel", createdAt: now)
+        XCTAssertEqual(ReachRules.rivals("patel", among: [patel, ramesh]), [])
+    }
+
     func testNumbers() {
         XCTAssertEqual(ReachRules.link(.call, phone: "+91 99252 33666"), "tel:+919925233666")
         XCTAssertEqual(ReachRules.link(.message, phone: "99252-33666"), "sms:9925233666")

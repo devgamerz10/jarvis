@@ -139,7 +139,7 @@ final class AppRuntime {
       if let command = ClientCommand.parse(text), case .brief = command {
         return clients.handle(command, now: now)
       }
-      return await ask.answer(text).sentence
+      if let answer = await ask.voiceAnswer(text) { return answer.sentence }
     }
     if let command = MoneyCommand.parse(text) {
       return money.handle(command, now: now)

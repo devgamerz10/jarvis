@@ -97,6 +97,20 @@ final class AskEngine: ObservableObject {
     return answer
   }
 
+  /// For a spoken sentence: nil when nothing at all is saved about it, so the sentence
+  /// can go on to the reminder flow, which answers the questions about the day.
+  func voiceAnswer(_ question: String) async -> AskAnswer? {
+    let asked = question.trimmingCharacters(in: .whitespacesAndNewlines)
+    let now = Date()
+    asking = asked
+    let answer = await compose(asked, now: now, calendar: .current)
+    asking = nil
+    if !answer.found && answer.sources.isEmpty { return nil }
+    history.insert(AskTurn(question: asked, answer: answer, askedAt: now), at: 0)
+    if history.count > Self.maxHistory { history.removeLast(history.count - Self.maxHistory) }
+    return answer
+  }
+
   private func compose(_ question: String, now: Date, calendar: Calendar) async -> AskAnswer {
     let library = currentLibrary(now: now, calendar: calendar)
     if let rule = Knowledge.ruleAnswer(question, in: library, now: now, calendar: calendar) {

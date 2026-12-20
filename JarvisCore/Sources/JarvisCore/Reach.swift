@@ -84,6 +84,27 @@ public enum ReachRules: Sendable {
         }
     }
 
+    /// The different people a spoken name fits, when it cannot tell them apart: "Patel"
+    /// with Dharmesh Patel and Ramesh Patel saved. Empty when one person is meant, which
+    /// includes the same person saved twice and a spoken name that is someone's whole name.
+    public static func rivals(_ spoken: String, among people: [Client]) -> [String] {
+        let said = ClientMatch.words(spoken)
+        var names: [String] = []
+        var seen: Set<[String]> = []
+        for person in people {
+            let words = ClientMatch.words(person.name)
+            if words == said { return [] }
+            if seen.insert(words).inserted { names.append(person.name) }
+        }
+        return names.count > 1 ? names : []
+    }
+
+    /// "I know two: A and B. Say the full name."
+    public static func whichOne(_ names: [String]) -> String {
+        let listed = names.prefix(3).joined(separator: ", ")
+        return "That fits \(names.count) people: \(listed). Say the full name."
+    }
+
     public static func doing(_ way: ReachCommand.Way, name: String) -> String {
         switch way {
         case .call: return "Calling \(name)."

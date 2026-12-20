@@ -564,15 +564,20 @@ public enum Knowledge: Sendable {
         let cardFacts = Dictionary(library.cards.map { ($0.id, fact(for: $0)) }, uniquingKeysWith: { first, _ in first })
 
         var people: [Client] = []
+        var everyone: [Client] = []
         for group in [library.clients, fromCards] {
             // Every word left must belong to the person's name or company.
             let fitting = group.filter { person in
                 let known = ClientMatch.words(person.name) + ClientMatch.words(person.company ?? "")
                 return spoken.allSatisfy { word in known.contains { ClientMatch.similar(word, $0) } }
             }
+            everyone += fitting
             if let best = ClientMatch.best(spoken.joined(separator: " "), in: fitting) { people.append(best) }
         }
         guard let first = people.first else { return nil }
+        // Reading out the wrong Patel's number is worse than asking.
+        let rivals = ReachRules.rivals(spoken.joined(separator: " "), among: everyone)
+        if !rivals.isEmpty { return RuleAnswer(sentence: ReachRules.whichOne(rivals), sources: []) }
 
         func value(_ person: Client) -> String {
             switch field {
@@ -614,6 +619,10 @@ public enum Knowledge: Sendable {
         "what meetings", "what reminders", "which meetings", "which reminders",
         "how many meetings", "how many reminders",
         "do i have anything", "do i have a meeting", "do i have any meeting", "do i have any meetings",
+        "do i have meetings", "do i have reminders", "do i have a call", "do i have any calls", "do we have",
+        "have i got", "is there anything", "is there a meeting", "are there any", "what s happening",
+        "whats happening", "what is happening", "what am i doing", "what s due", "whats due", "what is due",
+        "what s my first", "what is my first", "what s my next", "what is my next", "whats my next",
         "do i have a reminder", "do i have any reminder", "do i have any reminders", "do i have time",
         "where am i", "who am i", "who are you", "what are you", "what can you",
         "what s your", "whats your", "what is your", "what s the weather", "what is the weather",
