@@ -111,7 +111,10 @@ struct MoneyEntryEditor: View {
         }
         ToolbarItemGroup(placement: .keyboard) {
           Spacer()
-          Button("Done") { amountFocused = false }
+          Button("Done") {
+            // Whichever field has the keyboard, not only the amount.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+          }
         }
       }
       .alert("Delete this entry?", isPresented: $askDelete) {
@@ -226,7 +229,10 @@ struct MoneyBudgetEditor: View {
         }
         ToolbarItemGroup(placement: .keyboard) {
           Spacer()
-          Button("Done") { amountFocused = false }
+          Button("Done") {
+            // Whichever field has the keyboard, not only the amount.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+          }
         }
       }
     }

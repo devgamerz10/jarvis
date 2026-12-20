@@ -14,7 +14,8 @@ public enum ReachCommand: Equatable, Sendable {
         "at", "on", "in", "tomorrow", "today", "tonight", "every", "about", "for", "when", "that",
         "to", "with", "and", "if", "after", "before", "back", "me", "him", "her", "them", "it",
         "morning", "evening", "afternoon", "later", "monday", "tuesday", "wednesday", "thursday",
-        "friday", "saturday", "sunday",
+        "friday", "saturday", "sunday", "next", "this", "week", "weekend", "month", "soon", "again",
+        "done", "the", "my", "our", "a", "an", "from", "by", "day", "now", "once", "then",
     ]
 
     private static let patterns: [(String, Way)] = [

@@ -145,15 +145,51 @@ struct Recapper {
   private static func withinCeiling<Notes: Sendable>(
     _ ask: @escaping @Sendable () async throws -> Notes
   ) async -> Notes? {
-    await withTaskGroup(of: Notes?.self) { group in
-      group.addTask { try? await ask() }
-      group.addTask {
-        try? await Task.sleep(nanoseconds: answerCeiling)
-        return nil
-      }
-      let first = await group.next() ?? nil
-      group.cancelAll()
-      return first
+    // Not a task group: a group waits for every child, so a model that ignores
+    // cancellation would still hold the summary up.
+    let race = CeilingRace<Notes>()
+    let work = Task {
+      let notes = try? await ask()
+      race.finish(notes)
     }
+    let clock = Task {
+      try? await Task.sleep(nanoseconds: answerCeiling)
+      race.finish(nil)
+    }
+    let first = await withCheckedContinuation { race.wait($0) }
+    work.cancel()
+    clock.cancel()
+    return first
+  }
+}
+
+/// The first answer wins; later ones are dropped.
+private final class CeilingRace<Notes: Sendable>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var waiter: CheckedContinuation<Notes?, Never>?
+  private var result: Notes??
+
+  func wait(_ continuation: CheckedContinuation<Notes?, Never>) {
+    lock.lock()
+    if let result {
+      lock.unlock()
+      continuation.resume(returning: result)
+      return
+    }
+    waiter = continuation
+    lock.unlock()
+  }
+
+  func finish(_ notes: Notes?) {
+    lock.lock()
+    if result != nil {
+      lock.unlock()
+      return
+    }
+    result = .some(notes)
+    let waiting = waiter
+    waiter = nil
+    lock.unlock()
+    waiting?.resume(returning: notes)
   }
 }

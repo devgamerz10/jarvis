@@ -19,7 +19,12 @@ enum Reach {
       guard let name = card.fields.name ?? card.fields.company else { return nil }
       return Client(name: name, company: card.fields.company, phone: card.fields.phones.first, createdAt: card.scannedAt)
     }
-    let known = clients + fromCards
+    // Every spoken word must belong to the person or their company: a loose match
+    // here would phone the wrong man.
+    let known = (clients + fromCards).filter { person in
+      ClientMatch.isClose(spoken, to: person)
+        || person.company.map { ClientMatch.isClose(spoken, to: Client(name: $0, createdAt: now)) } == true
+    }
     let withNumber = known.filter { $0.phone != nil }
     guard let person = ClientMatch.best(spoken, in: withNumber) ?? ClientMatch.best(spoken, in: known) else {
       return "I do not know anyone called \(Format.capitalized(spoken)). Add them as a client or scan their card first."

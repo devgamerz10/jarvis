@@ -16,6 +16,10 @@ final class ReachTests: XCTestCase {
         XCTAssertNil(ReachCommand.parse("remind me to call Rao"))
         XCTAssertNil(ReachCommand.parse("message Rao about the payment"))
         XCTAssertNil(ReachCommand.parse("call me back"))
+        XCTAssertNil(ReachCommand.parse("call Rao next week"))
+        XCTAssertNil(ReachCommand.parse("text Rao the address"))
+        XCTAssertNil(ReachCommand.parse("call the bank"))
+        XCTAssertNil(ReachCommand.parse("call my lawyer"))
         XCTAssertNil(ReachCommand.parse("call the client when I reach the office"))
     }
 

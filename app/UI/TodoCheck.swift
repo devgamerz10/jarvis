@@ -108,7 +108,7 @@ struct TodoRow<Content: View>: View {
       withAnimation(Theme.Motion.present) { onCheck() }
       // A repeating task stays in the list for its next time: clear its box again.
       try? await Task.sleep(nanoseconds: 500_000_000)
-      if !Task.isCancelled { checked = false }
+      checked = false
       pending = nil
     }
   }

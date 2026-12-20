@@ -151,7 +151,13 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     if let text = response.notification.request.content.userInfo[Reach.linkKey] as? String,
       let link = URL(string: text)
     {
-      await Task { @MainActor in _ = await UIApplication.shared.open(link) }.value
+      await Task { @MainActor in
+        // iOS refuses to open another app until this one has come forward.
+        for _ in 0..<20 where UIApplication.shared.applicationState != .active {
+          try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        _ = await UIApplication.shared.open(link)
+      }.value
       return
     }
     if action == PlaceStore.doneActionID,

@@ -119,7 +119,7 @@ final class AppRuntime {
     if let command = RecapCommand.parse(text) {
       let sentence = await recaps.handle(command, now: now)
       // Jarvis's own reply stays out of the transcript.
-      if recaps.isRecording { recaps.holdMicrophone() }
+      if recaps.isRecording && conversation.phase != .idle { recaps.holdMicrophone() }
       return sentence
     }
     if let command = CaptureCommand.parse(text) {
