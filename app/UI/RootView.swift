@@ -63,6 +63,14 @@ struct RootView: View {
     .preferredColorScheme(.dark)
     .tint(Theme.accent)
     .task(id: conversation.phase) { await follow(conversation.phase) }
+    // A tap on a widget lands on its page (the links are listed in JarvisApp).
+    .onOpenURL { url in
+      switch url.host {
+      case "today": tabChoice.wrappedValue = .today
+      case "money", "scan-bill": tabChoice.wrappedValue = .money
+      default: break
+      }
+    }
     .sheet(item: $capture.mode) { mode in
       CaptureScreen(
         mode: mode,

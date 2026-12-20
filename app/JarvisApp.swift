@@ -19,6 +19,8 @@ struct JarvisApp: App {
       configureError = "SDK configure failed: \(error)"
     }
     runtime = MainActor.assumeIsolated { AppRuntime.shared }
+    // The widgets get a fresh copy of the day whenever items or money change.
+    MainActor.assumeIsolated { WidgetFeed.shared.start() }
   }
 
   var body: some Scene {
@@ -35,6 +37,15 @@ struct JarvisApp: App {
           runtime.conversation.cancel()
           // A camera already open for something else is left alone.
           if runtime.capture.mode == nil { runtime.capture.mode = .card }
+        } else if url.host == "talk" {
+          // The Speak widget, when iOS opens the app instead of running its button.
+          runtime.conversation.start()
+        } else if url.host == "scan-bill" {
+          // The Money widget: the camera for a bill (RootView shows Money behind it).
+          runtime.conversation.cancel()
+          if runtime.capture.mode == nil { runtime.capture.mode = .bill }
+        } else if url.host == "today" || url.host == "money" {
+          // A widget's own page: RootView changes the tab.
         } else {
           runtime.metaStart.handle(url: url)
         }

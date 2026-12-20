@@ -39,6 +39,37 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
+        # The script below writes into the built app, which the script sandbox forbids.
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+        # NO leaves the app unsigned as before: the widgets then cannot read the
+        # app's data and show their "open Jarvis" message instead.
+        JARVIS_APP_GROUP: "YES"
+    # The app and its widgets share one file through an App Group. CI builds without
+    # signing, so nothing would say the two belong to a group; this gives both an
+    # ad hoc signature that carries the group (signing/*.entitlements). Sideloadly
+    # signs again with the owner's Apple ID and registers the group it finds here.
+    # A failure only warns: the app still builds and the widgets fall back.
+    postBuildScripts:
+      - name: Mark the app group
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$JARVIS_APP_GROUP" != "YES" ]; then exit 0; fi
+          app="$TARGET_BUILD_DIR/$WRAPPER_NAME"
+          mark() { /usr/bin/codesign --force --sign - --timestamp=none "$@"; }
+          ok=1
+          for inner in "$app"/Frameworks/*.framework "$app"/Frameworks/*.dylib; do
+            if [ -e "$inner" ]; then mark "$inner" || ok=0; fi
+          done
+          for inner in "$app"/PlugIns/*.appex; do
+            if [ -e "$inner" ]; then
+              mark --entitlements "$SRCROOT/signing/JarvisLive.entitlements" "$inner" || ok=0
+            fi
+          done
+          mark --entitlements "$SRCROOT/signing/Jarvis.entitlements" "$app" || ok=0
+          if [ "$ok" != "1" ]; then
+            echo "warning: the app group could not be marked; widgets will not see the app's data"
+          fi
+          exit 0
     dependencies:
       - package: MetaWearablesDAT
         product: MWDATCore

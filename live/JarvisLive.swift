@@ -11,7 +11,11 @@ import WidgetKit
 struct JarvisLiveBundle: WidgetBundle {
   var body: some Widget {
     JarvisLive()
+    TodayWidget()
+    TodoWidget()
     TalkWidget()
+    UpNextWidget()
+    MoneyWidget()
   }
 }
 
