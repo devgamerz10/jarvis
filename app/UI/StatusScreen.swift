@@ -154,7 +154,7 @@ struct StatusScreen: View {
   }
 
   private var supportLines: [(title: String, detail: String)] {
-    var lines: [(title: String, detail: String)] = []
+    var lines: [(title: String, detail: String)] = [("Speaking voice", Speaker.voiceName)]
     if VoiceSession.lastError != "none" { lines.append(("Voice audio", VoiceSession.lastError)) }
     if button.lastError != "none" { lines.append(("Glasses button", button.lastError)) }
     return lines

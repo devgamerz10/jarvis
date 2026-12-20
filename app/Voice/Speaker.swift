@@ -27,6 +27,16 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     return AVSpeechSynthesisVoice(language: "en-US")
   }()
 
+  /// The voice in use, for the Status screen: "Samantha, standard".
+  static var voiceName: String {
+    guard let voice else { return "None" }
+    switch voice.quality {
+    case .premium: return "\(voice.name), premium"
+    case .enhanced: return "\(voice.name), enhanced"
+    default: return "\(voice.name), standard. A better one is free in Settings"
+    }
+  }
+
   /// Returns when the sentence has been spoken, was stopped, or took far too long.
   /// `playbackOnly` is for speech outside a conversation: the microphone stays shut,
   /// so the glasses play it as clear music-quality sound, not as a phone call.

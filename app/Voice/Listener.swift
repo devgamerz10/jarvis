@@ -132,6 +132,8 @@ final class Listener: ObservableObject {
       } catch {
         run.cancel()
         current = nil
+        // Kept for the Status screen: which try failed, and how.
+        VoiceSession.lastError = "Microphone, try \(openFailures + 1): \(String(reflecting: error))"
         // Started from the Action Button, iOS can refuse the microphone for the first
         // moment, until the Live Activity is up. Wait a little and try again.
         openFailures += 1

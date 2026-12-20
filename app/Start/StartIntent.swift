@@ -16,7 +16,8 @@ import UIKit
 
 struct StartIntent: AudioRecordingIntent, LiveActivityIntent {
   static let title: LocalizedStringResource = "Talk to Jarvis"
-  static let supportedModes: IntentModes = .background
+  // Background first; the foreground is the way out when iOS refuses the microphone there.
+  static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   func perform() async throws -> some IntentResult {
@@ -26,8 +27,16 @@ struct StartIntent: AudioRecordingIntent, LiveActivityIntent {
     LockedStartLog.save(
       foreground: foreground,
       outcome: LockedStartLog.Outcome(audioArrived: false, detail: "started a conversation (audio not measured here)"))
+    await MainActor.run { AppRuntime.shared.island.begin() }
+    if !foreground, await !Self.microphoneOpens() {
+      // iOS would not give a background app the microphone. On screen it always may.
+      try? await continueInForeground(alwaysConfirm: false)
+      for _ in 0..<30 {
+        if await MainActor.run(body: { UIApplication.shared.applicationState == .active }) { break }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+      }
+    }
     await MainActor.run {
-      AppRuntime.shared.island.begin()
       AppRuntime.shared.conversation.start(cue: .ding)
     }
     // Stay alive until the conversation has ended and its result has been shown,
@@ -40,6 +49,21 @@ struct StartIntent: AudioRecordingIntent, LiveActivityIntent {
       if idle { break }
     }
     return .result()
+  }
+}
+
+extension StartIntent {
+  /// Tries the audio session for about a second: the Live Activity needs a moment
+  /// before iOS lets the microphone open. Left open on success, for the conversation.
+  @MainActor
+  fileprivate static func microphoneOpens() async -> Bool {
+    // A conversation or a meeting already has it.
+    if AppRuntime.shared.conversation.phase != .idle || AppRuntime.shared.recaps.isRecording { return true }
+    for attempt in 0..<4 {
+      if (try? VoiceSession.open()) != nil { return true }
+      if attempt < 3 { try? await Task.sleep(nanoseconds: 350_000_000) }
+    }
+    return false
   }
 }
 
