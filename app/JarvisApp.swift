@@ -39,7 +39,7 @@ struct JarvisApp: App {
           if runtime.capture.mode == nil { runtime.capture.mode = .card }
         } else if url.host == "talk" {
           // The Speak widget, when iOS opens the app instead of running its button.
-          runtime.conversation.start()
+          runtime.conversation.start(cue: .ding)
         } else if url.host == "scan-bill" {
           // The Money widget: the camera for a bill (RootView shows Money behind it).
           runtime.conversation.cancel()

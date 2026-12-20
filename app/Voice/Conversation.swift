@@ -36,6 +36,8 @@ final class Conversation: ObservableObject {
   /// What the English recogniser made of the last sentence, kept in case the
   /// Gujarati reading of it turns out not to be a command.
   private var englishHeard = ""
+  /// How long the last command took, for the Status screen.
+  private(set) static var lastTiming = ""
   /// True while the conversation is in Gujarati, so the replies are too.
   private var inGujarati = false
 
@@ -146,11 +148,18 @@ final class Conversation: ObservableObject {
 
     var text = first.trimmingCharacters(in: .whitespacesAndNewlines)
     inGujarati = false
+    var ready: Heard?
     if Gujarati.isGujarati(text) {
       if let command = Gujarati.parse(text, now: Date(), calendar: calendar) {
         // The rules rebuild the command in English; the replies go back in Gujarati.
         inGujarati = true
         text = command.english
+        // The rules already know what kind of command it is; no model is needed.
+        if let kind = command.kind {
+          ready = Heard(
+            text: text, kind: kind, title: command.title, leadMinutes: kind == .meeting ? meetingLead : nil,
+            detected: DateFinder.date(in: text, now: Date()))
+        }
       } else {
         // Not a Gujarati command: it may have been English that only sounded Indian.
         let english = englishHeard.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -173,7 +182,7 @@ final class Conversation: ObservableObject {
 
     phase = .thinking
     mood = .think
-    if let route = route, let sentence = await route(text) {
+    if ready == nil, let route = route, let sentence = await route(text) {
       guard !Task.isCancelled else { return }
       if !inGujarati { lastHeard = text }
       mood = .happy
@@ -181,7 +190,8 @@ final class Conversation: ObservableObject {
       await say(sentence, always: Knowledge.isQuestion(text))
       return
     }
-    var heard = await understand(text)
+    var heard: Heard
+    if let ready { heard = ready } else { heard = await understand(text) }
     guard !Task.isCancelled else { return }
     var outcome = plan(heard, isFollowUp: false)
 
@@ -241,12 +251,10 @@ final class Conversation: ObservableObject {
       mood = .happy
       await say(sentence, always: false)
 
-    case .answer(let items):
+    case .answer:
       let facts = confirmation(for: outcome, now: now, askedDay: heard.detected)
-      var sentence = facts
-      if !inGujarati, !items.isEmpty, let worded = await understander.wordAnswer(to: heard.text, facts: facts) {
-        sentence = worded
-      }
+      // The rules' own wording is said as it is: rewording it took another second or two.
+      let sentence = facts
       guard !Task.isCancelled else { return }
       mood = .happy
       await say(sentence, always: true)
@@ -278,6 +286,7 @@ final class Conversation: ObservableObject {
   private func hear() async -> String? {
     phase = .listening
     mood = .calm
+    understander.wakeUp()
     do {
       // Only the first listen of a conversation dings; a follow-up question was just spoken.
       let ready: (() -> Void)? = cue == .ding ? { [readyCue] in readyCue.play() } : nil
@@ -286,19 +295,16 @@ final class Conversation: ObservableObject {
       guard !Task.isCancelled else { return nil }
       lastHeard = text
       englishHeard = text
-      // The same audio again, through the Gujarati model, when it did not sound English.
-      let audio = listener.lastAudio
-      if GujaratiPack.isUsable, audio.count > Int(UtteranceAudio.rate / 2),
-        await IndicHearing.shared.soundsIndian(audio)
-      {
+      // The same audio in Gujarati, mostly read already while he spoke.
+      if let live = listener.live {
+        if live.isGujarati == true { lastHeard = live.text }
         phase = .thinking
         mood = .think
-        let gujarati = await IndicHearing.shared.transcribe(audio)
+        let gujarati = await live.finish(listener.lastAudio)
         guard !Task.isCancelled else { return nil }
-        if !gujarati.isEmpty {
-          lastHeard = gujarati
-          return gujarati
-        }
+        lastHeard = gujarati ?? text
+        Self.lastTiming = String(format: "Words ready %.1f s after you stopped", Date().timeIntervalSince(listener.quietSince))
+        return gujarati ?? text
       }
       return text
     } catch {

@@ -22,6 +22,12 @@ final class UtteranceAudio: @unchecked Sendable {
     return samples
   }
 
+  var count: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return samples.count
+  }
+
   /// Called on the audio thread with the microphone's own format.
   func append(_ buffer: AVAudioPCMBuffer) {
     guard let target, let converted = convert(buffer, to: target), let channel = converted.floatChannelData?[0]

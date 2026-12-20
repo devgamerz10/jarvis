@@ -3,12 +3,15 @@ import FoundationModels
 import JarvisCore
 
 protocol Understanding {
+  /// Called as listening starts, so the model is awake when the sentence ends.
+  func wakeUp()
   func understand(_ text: String) async -> (kind: HeardKind, title: String, leadMinutes: Int?)
   /// One or two sentences that say `facts` in answer to `question`; nil when not possible.
   func wordAnswer(to question: String, facts: String) async -> String?
 }
 
 extension Understanding {
+  func wakeUp() {}
   func wordAnswer(to question: String, facts: String) async -> String? { nil }
 }
 
@@ -48,6 +51,11 @@ struct Understander: Understanding {
   static var isAvailable: Bool {
     if case .available = SystemLanguageModel.default.availability { return true }
     return false
+  }
+
+  func wakeUp() {
+    guard Self.isAvailable else { return }
+    LanguageModelSession().prewarm()
   }
 
   func understand(_ text: String) async -> (kind: HeardKind, title: String, leadMinutes: Int?) {

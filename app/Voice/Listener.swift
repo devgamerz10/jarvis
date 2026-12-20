@@ -75,6 +75,10 @@ final class Listener: ObservableObject {
   private(set) var level: Double = 0
   /// The last thing said, as 16 kHz samples; kept only while Gujarati is switched on.
   private(set) var lastAudio: [Float] = []
+  /// The Gujarati reading of what is being said; nil when Gujarati is not on the phone.
+  private(set) var live: LiveReading?
+  /// When he stopped speaking, as near as the microphone can tell.
+  private(set) var quietSince = Date()
 
   /// Reads whether the glasses are available as a microphone without opening it,
   /// so the screens are right before the first conversation. The category is set
@@ -98,7 +102,7 @@ final class Listener: ObservableObject {
 
   /// `onReady` is called once, when the microphone is open and words will be heard.
   func listen(
-    maxSeconds: Double = 30, silenceSeconds: Double = 1.5, onReady: (() -> Void)? = nil
+    maxSeconds: Double = 30, silenceSeconds: Double = 1.2, onReady: (() -> Void)? = nil
   ) async throws -> String {
     stopRequested = false
     finishRequested = false
@@ -109,6 +113,9 @@ final class Listener: ObservableObject {
     lastAudio = []
     // English words are not what ends a Gujarati sentence, so quiet ends it too.
     let keepAudio = GujaratiPack.isUsable
+    let live = keepAudio ? LiveReading() : nil
+    self.live = live
+    defer { live?.close() }
     var loudTicks = 0
     var lastLoud = Date()
     guard await VoiceSession.permissionsGranted() else { throw ListenerError.notAllowed }
@@ -157,6 +164,7 @@ final class Listener: ObservableObject {
       }
 
       var lastText = ""
+      var lastLive = live?.text ?? ""
       var lastChange = Date()
       var lastTick = Date()
       var interrupted = false
@@ -182,7 +190,18 @@ final class Listener: ObservableObject {
         if snap.text != lastText {
           lastText = snap.text
           lastChange = now
-          partial = Self.join(kept, lastText)
+          if live?.hidesEnglish != true { partial = Self.join(kept, lastText) }
+        }
+        if let live, !micPaused {
+          let before = lastAudio
+          live.follow(count: before.count + run.audioCount) { before + run.audio }
+          if live.isGujarati == true, live.text != lastLive {
+            lastLive = live.text
+            lastChange = now
+            partial = lastLive
+          } else if live.isGujarati == false, partial.isEmpty || Gujarati.isGujarati(partial) {
+            partial = Self.join(kept, lastText)
+          }
         }
         if stopRequested || finishRequested || Task.isCancelled { break }
         if snap.interrupted {
@@ -194,10 +213,10 @@ final class Listener: ObservableObject {
         // Gujarati sentence. While he is still speaking, keep the microphone open.
         let stillSpeaking = keepAudio && loudTicks >= 3 && now.timeIntervalSince(lastLoud) < silenceSeconds
         if (snap.isFinal || snap.failed) && !stillSpeaking { break }
-        let heardSomething = !Self.join(kept, lastText).isEmpty
+        let heardSomething = !Self.join(kept, lastText).isEmpty || !lastLive.isEmpty
         // In a noisy room the quiet never comes, so words that stopped long ago end it too.
         let wordsStopped = now.timeIntervalSince(lastChange)
-        if heardSomething && wordsStopped >= silenceSeconds && (!stillSpeaking || wordsStopped >= 6) { break }
+        if heardSomething && wordsStopped >= silenceSeconds && (!stillSpeaking || wordsStopped >= 4) { break }
         if !heardSomething && !stillSpeaking && now.timeIntervalSince(start) >= noSpeechSeconds { break }
         // Speech the English recogniser made nothing of, then quiet: it was Gujarati.
         if !heardSomething && loudTicks >= 5 && now.timeIntervalSince(lastLoud) >= silenceSeconds { break }
@@ -228,9 +247,11 @@ final class Listener: ObservableObject {
         continue
       }
 
-      // Let the recogniser deliver its final text, never past maxSeconds + 2.
+      quietSince = loudTicks > 0 ? lastLoud : lastChange
+      // Let the recogniser deliver its final text, never past maxSeconds + 2. Gujarati has
+      // its own reading, so there is nothing to wait for.
       run.finishAudio()
-      let finalWait = min(hardLimit, Date().addingTimeInterval(1.5))
+      let finalWait = min(hardLimit, Date().addingTimeInterval(live?.isGujarati == true ? 0 : 0.8))
       while Date() < finalWait && !stopRequested && !Task.isCancelled {
         let snap = run.snapshot
         if snap.isFinal || snap.failed { break }
@@ -240,7 +261,7 @@ final class Listener: ObservableObject {
       run.cancel()
       lastAudio += run.audio
       if current === run { current = nil }
-      partial = text
+      if live?.isGujarati != true { partial = text }
       return text
     }
   }
@@ -294,6 +315,7 @@ private final class ListenRun: @unchecked Sendable {
   }
 
   var audio: [Float] { utterance?.taken ?? [] }
+  var audioCount: Int { utterance?.count ?? 0 }
   private var task: SFSpeechRecognitionTask?
   private var observers: [NSObjectProtocol] = []
   private var tapInstalled = false

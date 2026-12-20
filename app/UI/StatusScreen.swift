@@ -243,6 +243,7 @@ struct StatusScreen: View {
     var lines: [(title: String, detail: String)] = [("Speaking voice", Speaker.voiceName)]
     if VoiceSession.lastError != "none" { lines.append(("Voice audio", VoiceSession.lastError)) }
     if button.lastError != "none" { lines.append(("Glasses button", button.lastError)) }
+    if !Conversation.lastTiming.isEmpty { lines.append(("Last command", Conversation.lastTiming)) }
     let island = AppRuntime.shared.island.lastError
     if island != "none" { lines.append(("Dynamic Island", island)) }
     return lines

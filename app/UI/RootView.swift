@@ -47,7 +47,8 @@ struct RootView: View {
       .safeAreaInset(edge: .bottom, spacing: 0) {
           BottomBar(tab: tabChoice, mood: conversation.mood, onTalk: {
             Haptic.strong()
-            conversation.start()
+            // A ding, not "Yes?": the microphone is open at once.
+            conversation.start(cue: .ding)
           })
             .padding(.horizontal, Theme.Space.gutter)
             .padding(.bottom, Theme.Space.x8)
