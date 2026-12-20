@@ -243,6 +243,8 @@ struct StatusScreen: View {
     var lines: [(title: String, detail: String)] = [("Speaking voice", Speaker.voiceName)]
     if VoiceSession.lastError != "none" { lines.append(("Voice audio", VoiceSession.lastError)) }
     if button.lastError != "none" { lines.append(("Glasses button", button.lastError)) }
+    let island = AppRuntime.shared.island.lastError
+    if island != "none" { lines.append(("Dynamic Island", island)) }
     return lines
   }
 
@@ -278,7 +280,9 @@ struct StatusScreen: View {
   }
 
   private var version: String {
-    Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    let info = Bundle.main.infoDictionary
+    let number = info?["CFBundleVersion"] as? String ?? ""
+    return (info?["CFBundleShortVersionString"] as? String ?? "") + " (\(number))"
   }
 
   private func fixAlerts() {

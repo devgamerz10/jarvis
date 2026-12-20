@@ -54,7 +54,6 @@ final class WidgetFeed {
   }
 
   private func push() {
-    guard WidgetShare.isAvailable else { return }
     let runtime = AppRuntime.shared
     let now = Date()
     let doneAfter = now.addingTimeInterval(-WidgetFeed.doneKept)
