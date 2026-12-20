@@ -185,6 +185,8 @@ final class AppRuntime {
   /// missing spoken sounds and replaces the notifications again to use them.
   /// Called at launch, after every change, and when the app comes forward.
   func resync() {
+    // Only on screen: the model is large, and a background launch has little memory.
+    if UIApplication.shared.applicationState == .active { NeuralVoice.shared.prepare() }
     if sessionIsFree { listener.refreshRoute() }
     store.rollForward(now: Date())
     syncTask?.cancel()

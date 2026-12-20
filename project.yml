@@ -11,6 +11,11 @@ packages:
     exactVersion: 1.1.1
   JarvisCore:
     path: JarvisCore
+  # The neural voice. 1.13.8 is the last version with its own pronunciation engine,
+  # which reads numbers and unusual names; 2.x skips words missing from a word list.
+  SherpaOnnx:
+    url: https://github.com/k2-fsa/sherpa-onnx
+    exactVersion: 1.13.8
 targets:
   Jarvis:
     type: application
@@ -20,9 +25,14 @@ targets:
         excludes:
           - Info.plist
       - path: shared
+      # The voice model, downloaded by ci/ios-build.sh; kept as a folder in the app.
+      - path: voicemodel
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.devgamerz.jarvis
+        OTHER_LDFLAGS: "$(inherited) -lc++"
         INFOPLIST_FILE: app/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: "0.1.0"
@@ -38,6 +48,8 @@ targets:
         product: MWDATInputs
       - package: JarvisCore
         product: JarvisCore
+      - package: SherpaOnnx
+        product: sherpa-onnx
       - target: JarvisLive
   # The Dynamic Island and Lock Screen card.
   JarvisLive:

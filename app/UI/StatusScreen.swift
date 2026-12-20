@@ -11,6 +11,8 @@ struct StatusScreen: View {
   @ObservedObject var button: GlassesButton
 
   @AppStorage("speakBack") private var speakBack = true
+  @AppStorage(NeuralVoice.enabledKey) private var naturalVoice = true
+  @AppStorage(NeuralVoice.voiceKey) private var voiceIndex = NeuralVoice.defaultVoice
   @AppStorage("meetingLead") private var meetingLead = 10
   @AppStorage("morningBrief") private var morningBrief = true
   @Environment(\.openURL) private var openURL
@@ -108,6 +110,32 @@ struct StatusScreen: View {
         Toggle("Speak back what was saved", isOn: $speakBack)
           .labelsHidden()
           .tint(Theme.accent)
+      }
+      SettingRow(title: "Natural voice", detail: "A neural voice made on this iPhone") {
+        Toggle("Natural voice", isOn: $naturalVoice)
+          .labelsHidden()
+          .tint(Theme.accent)
+          .onChange(of: naturalVoice) { _, on in if on { NeuralVoice.shared.prepare() } }
+      }
+      if naturalVoice {
+        SettingRow(title: "Voice", detail: "Tap Hear to try it") {
+          HStack(spacing: Theme.Space.x8) {
+            Picker("Voice", selection: $voiceIndex) {
+              ForEach(NeuralVoice.voices.indices, id: \.self) { index in
+                Text(verbatim: NeuralVoice.voices[index]).tag(index)
+              }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .tint(Theme.text)
+            Button("Hear") {
+              Task { await AppRuntime.shared.speaker.say("Good evening. I am Jarvis. Your next meeting is at four.", playbackOnly: true) }
+            }
+            .textRole(.rowTitle)
+            .foregroundStyle(Theme.accent)
+            .frame(minHeight: Theme.Size.touch)
+          }
+        }
       }
       SettingRow(title: "Morning brief at 8:00 AM", detail: "The day's reminders on the Lock Screen") {
         Toggle("Morning brief at 8:00 AM", isOn: $morningBrief)

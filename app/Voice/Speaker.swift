@@ -9,6 +9,10 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   private var waiting: CheckedContinuation<Void, Never>?
   private var speaking: ObjectIdentifier?
   private var timeout: Task<Void, Never>?
+  // The natural voice plays through its own engine, a sentence at a time.
+  private var neuralEngine: AVAudioEngine?
+  private var neuralPlayer: AVAudioPlayerNode?
+  private var feeder: Task<Void, Never>?
 
   override init() {
     super.init()
@@ -29,6 +33,13 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
   /// The voice in use, for the Status screen: "Samantha, standard".
   static var voiceName: String {
+    switch NeuralVoice.shared.status {
+    case .ready(let seconds) where NeuralVoice.isEnabled:
+      return "Natural voice, \(NeuralVoice.voices[NeuralVoice.voiceIndex]). Warm-up \(String(format: "%.1f", seconds)) s"
+    case .loading: return "Natural voice is loading"
+    case .failed(let reason): return "Natural voice failed: \(reason)"
+    default: break
+    }
     guard let voice else { return "None" }
     switch voice.quality {
     case .premium: return "\(voice.name), premium"
@@ -53,6 +64,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     // One utterance a sentence, with a short rest after each, a slightly slower pace
     // and a touch more warmth at the start: spoken in one run it sounds like a machine.
     let sentences = Self.sentences(in: words)
+    if await sayNaturally(sentences) { return }
     let utterances = sentences.enumerated().map { index, sentence -> AVSpeechUtterance in
       let utterance = AVSpeechUtterance(string: sentence)
       utterance.voice = Self.voice
@@ -77,6 +89,96 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         self.stop()
       }
     }
+  }
+
+  // MARK: - The natural voice
+
+  /// Speaks with the neural voice. False when it is off, not loaded, or too slow for
+  /// the first sentence, so the caller uses Apple's voice; true once it has spoken or
+  /// was stopped.
+  private func sayNaturally(_ sentences: [String]) async -> Bool {
+    let voice = NeuralVoice.shared
+    guard voice.isReady, let opening = sentences.first else { return false }
+    let token = NSObject()
+    let id = ObjectIdentifier(token)
+    // Busy from now: the microphone must not open while the first sentence is made.
+    speaking = id
+    let first = await voice.synthesize(opening, ceiling: 4)
+    guard speaking == id else { return true }  // stopped meanwhile
+    guard let first, let format = AVAudioFormat(standardFormatWithSampleRate: first.rate, channels: 1) else {
+      speaking = nil
+      return false
+    }
+
+    let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
+    engine.attach(player)
+    engine.connect(player, to: engine.mainMixerNode, format: format)
+    do {
+      try engine.start()
+    } catch {
+      speaking = nil
+      return false
+    }
+    neuralEngine = engine
+    neuralPlayer = player
+
+    let rest = Array(sentences.dropFirst())
+    let characters = sentences.reduce(0) { $0 + $1.count }
+    let limit = 8 + Double(characters) * 0.15 + Double(sentences.count)
+    await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+      waiting = cont
+      feeder = Task { [weak self] in
+        Self.schedule(first, on: player, format: format)
+        player.play()
+        for sentence in rest {
+          let clip = await voice.synthesize(sentence, ceiling: 8)
+          guard !Task.isCancelled, self?.speaking == id else { return }
+          // A sentence that failed is skipped; the pause is kept either way.
+          Self.scheduleSilence(0.3, on: player, format: format)
+          if let clip { Self.schedule(clip, on: player, format: format) }
+        }
+        // A last sliver of silence whose end means everything before it was heard.
+        guard let tail = Self.silence(0.05, format: format) else {
+          self?.done(id)
+          return
+        }
+        player.scheduleBuffer(tail, completionCallbackType: .dataPlayedBack) { _ in
+          Task { @MainActor [weak self] in self?.done(id) }
+        }
+      }
+      timeout = Task { [weak self] in
+        try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+        guard !Task.isCancelled, let self, self.speaking == id else { return }
+        self.stop()
+      }
+    }
+    _ = token
+    return true
+  }
+
+  private static func schedule(_ clip: NeuralVoice.Clip, on player: AVAudioPlayerNode, format: AVAudioFormat) {
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(clip.samples.count)),
+      let channel = buffer.floatChannelData?[0]
+    else { return }
+    clip.samples.withUnsafeBufferPointer { source in
+      guard let base = source.baseAddress else { return }
+      channel.update(from: base, count: clip.samples.count)
+    }
+    buffer.frameLength = AVAudioFrameCount(clip.samples.count)
+    player.scheduleBuffer(buffer, completionHandler: nil)
+  }
+
+  private static func silence(_ seconds: Double, format: AVAudioFormat) -> AVAudioPCMBuffer? {
+    let frames = AVAudioFrameCount(seconds * format.sampleRate)
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+    // A new buffer is already zeroed.
+    buffer.frameLength = frames
+    return buffer
+  }
+
+  private static func scheduleSilence(_ seconds: Double, on player: AVAudioPlayerNode, format: AVAudioFormat) {
+    if let buffer = silence(seconds, format: format) { player.scheduleBuffer(buffer, completionHandler: nil) }
   }
 
   /// The text cut at full stops, question marks and exclamation marks. A stop inside
@@ -199,6 +301,12 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     timeout?.cancel()
     timeout = nil
     speaking = nil
+    feeder?.cancel()
+    feeder = nil
+    neuralPlayer?.stop()
+    neuralEngine?.stop()
+    neuralPlayer = nil
+    neuralEngine = nil
     let cont = waiting
     waiting = nil
     cont?.resume()

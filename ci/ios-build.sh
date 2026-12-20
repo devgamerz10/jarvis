@@ -7,6 +7,17 @@ echo "Using $newest"
 sudo xcode-select -s "$newest"
 xcodebuild -version
 
+# The neural voice model (Kokoro, about 330 MB), from the sherpa-onnx project's releases.
+if [ ! -f voicemodel/kokoro-en-v0_19/model.onnx ]; then
+  mkdir -p voicemodel
+  curl -fL --retry 3 -o kokoro.tar.bz2 \
+    https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2
+  tar xjf kokoro.tar.bz2 -C voicemodel
+  rm kokoro.tar.bz2
+fi
+ls -la voicemodel/kokoro-en-v0_19
+test -d voicemodel/kokoro-en-v0_19/espeak-ng-data || { echo "Voice model is incomplete"; exit 1; }
+
 brew install xcodegen
 xcodegen generate
 
@@ -28,6 +39,8 @@ fi
 
 app=build/Build/Products/Release-iphoneos/Jarvis.app
 test -f "$app/Jarvis" || { echo "App executable is missing"; exit 1; }
+
+test -f "$app/voicemodel/kokoro-en-v0_19/model.onnx" || { echo "Voice model is missing from the app"; exit 1; }
 
 test -f "$app/PlugIns/JarvisLive.appex/JarvisLive" || { echo "Dynamic Island extension is missing"; exit 1; }
 
