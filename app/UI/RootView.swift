@@ -94,6 +94,8 @@ struct RootView: View {
       MoneyScreen(store: runtime.money)
     case .more:
       MoreScreen(tab: tabChoice, recaps: runtime.recaps, cards: runtime.cards, onCapture: { capture.mode = $0 })
+    case .ask:
+      AskScreen(engine: runtime.ask, speak: { conversation.speakBrief($0) })
     case .notes:
       NotesScreen(store: store)
     case .ideas:
@@ -176,11 +178,11 @@ struct RootView: View {
 enum RootTab: Hashable {
   case today, clients, money, more
   // Reached from More; the bar keeps More lit while one of these is open.
-  case notes, ideas, recaps, status, cards, places
+  case notes, ideas, recaps, status, cards, places, ask
 
   var barTab: RootTab {
     switch self {
-    case .notes, .ideas, .recaps, .status, .cards, .places: return .more
+    case .notes, .ideas, .recaps, .status, .cards, .places, .ask: return .more
     default: return self
     }
   }

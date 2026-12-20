@@ -24,6 +24,10 @@ struct MoreScreen: View {
         .bareRow(below: Theme.Space.x16)
 
       VStack(spacing: 0) {
+        MoreRow(icon: "sparkle.magnifyingglass", title: "Ask Jarvis", detail: "Questions about your clients, meetings and money") {
+          tab = .ask
+        }
+        MoreDivider()
         MoreRow(icon: "note.text", title: "Notes", detail: "What you asked me to note") { tab = .notes }
         MoreDivider()
         MoreRow(icon: "lightbulb", title: "Ideas", detail: "Your inbox for Claude Code") { tab = .ideas }

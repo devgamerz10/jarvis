@@ -27,6 +27,7 @@ final class AppRuntime {
   let places = PlaceStore()
   let recaps = RecapStore()
   let capture = CaptureRequest()
+  lazy var ask = AskEngine(items: store, clients: clients, cards: cards, recaps: recaps, money: money, ideas: ideas)
 
   private var syncTask: Task<Void, Never>?
   private var routeWatch: NSObjectProtocol?
@@ -131,6 +132,14 @@ final class AppRuntime {
     }
     if let idea = IdeaCommand.parse(text) {
       return ideas.handle(idea, now: now)
+    }
+    // A question about what is saved. Ahead of money, which would answer "how much did I
+    // spend on travel" with the whole month; the client brief keeps its own wording.
+    if Knowledge.isQuestion(text) {
+      if let command = ClientCommand.parse(text), case .brief = command {
+        return clients.handle(command, now: now)
+      }
+      return await ask.answer(text).sentence
     }
     if let command = MoneyCommand.parse(text) {
       return money.handle(command, now: now)

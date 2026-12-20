@@ -164,7 +164,7 @@ struct Recapper {
 }
 
 /// The first answer wins; later ones are dropped.
-private final class CeilingRace<Notes: Sendable>: @unchecked Sendable {
+final class CeilingRace<Notes: Sendable>: @unchecked Sendable {
   private let lock = NSLock()
   private var waiter: CheckedContinuation<Notes?, Never>?
   private var result: Notes??
