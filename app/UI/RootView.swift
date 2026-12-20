@@ -56,7 +56,15 @@ struct RootView: View {
         .accessibilityHidden(showListening)
 
       if showListening {
-        ListeningScreen(conversation: conversation, listener: listener, onDismiss: hideListening)
+        ListeningScreen(
+          conversation: conversation, listener: listener, onDismiss: hideListening,
+          canStartMeeting: !runtime.recaps.isRecording,
+          onScan: {
+            conversation.cancel()
+            hideListening()
+            capture.mode = .card
+          },
+          onMeeting: startMeeting)
           .transition(listeningTransition)
           .zIndex(1)
       }
@@ -184,6 +192,19 @@ struct RootView: View {
     switch outcome {
     case .askBack, .choose, .answer, .refuse: return true
     default: return false
+    }
+  }
+
+  /// The meeting button on Listening: ends the command and records, on the Meetings page.
+  private func startMeeting() {
+    conversation.cancel()
+    hideListening()
+    tabChoice.wrappedValue = .recaps
+    Task {
+      // The microphone is let go of a moment after the cancel (see StartRecapIntent).
+      try? await Task.sleep(nanoseconds: 700_000_000)
+      let sentence = await runtime.recaps.start(title: nil)
+      if !runtime.recaps.isRecording { conversation.speakBrief(sentence) }
     }
   }
 

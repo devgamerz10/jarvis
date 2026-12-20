@@ -10,6 +10,9 @@ struct ListeningScreen: View {
   @ObservedObject var listener: Listener
   /// Hides the screen (the conversation is already over or cancelled).
   let onDismiss: () -> Void
+  var canStartMeeting = true
+  var onScan: () -> Void = {}
+  var onMeeting: () -> Void = {}
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -76,12 +79,38 @@ struct ListeningScreen: View {
         .animation(Theme.Motion.easeOut(Theme.Motion.move), value: conversation.pending)
       }
     }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if showsControls {
+        TalkControls(
+          listening: conversation.phase == .listening,
+          muted: listener.micPaused,
+          canStartMeeting: canStartMeeting,
+          onScan: onScan,
+          onMeeting: onMeeting,
+          onDone: { listener.finishNow() },
+          onMic: { listener.toggleMic() },
+          onCancel: {
+            conversation.cancel()
+            onDismiss()
+          })
+          .padding(.horizontal, Theme.Space.x14)
+          .padding(.bottom, Theme.Space.x16)
+          .transition(.opacity)
+      }
+    }
+    .animation(Theme.Motion.easeOut(Theme.Motion.quick), value: showsControls)
     .background(Backdrop(layout: .listening))
     .sheet(item: $conversation.fixing) { tapped in
       FixWordSheet(word: tapped.word, saveTitle: conversation.canTryAgain ? "Save and redo" : "Save") {
         conversation.fix(tapped.word, to: $0, remember: $1)
       }
     }
+  }
+
+  /// Like the island: only while he listens or works it out, and not over a yes-or-no card.
+  private var showsControls: Bool {
+    guard conversation.pending == nil else { return false }
+    return conversation.phase == .listening || conversation.phase == .thinking
   }
 
   /// The sentence is final, so its words may be corrected.
@@ -114,7 +143,7 @@ struct ListeningScreen: View {
       return conversation.phase == .listening ? "Say yes or no, or tap" : "Is this right?"
     }
     switch conversation.phase {
-    case .listening: return "Jarvis is listening"
+    case .listening: return listener.micPaused ? "Microphone off" : "Jarvis is listening"
     case .thinking: return "Working it out"
     case .speaking: return "Jarvis is speaking"
     case .idle: return "Done"

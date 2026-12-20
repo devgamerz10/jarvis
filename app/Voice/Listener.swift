@@ -287,7 +287,7 @@ final class Listener: ObservableObject {
   }
 
   /// True while the microphone is switched off for a moment in the middle of listening.
-  private(set) var micPaused = false
+  @Published private(set) var micPaused = false
 
   /// The microphone button on the island: off for a noisy moment, on again after.
   func toggleMic() {
