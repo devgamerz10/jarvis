@@ -4,6 +4,7 @@
 // Speaker falls back to Apple's voice whenever this one is off, loading, or slow.
 
 import Foundation
+import JarvisCore
 import SherpaOnnx
 
 final class NeuralVoice: @unchecked Sendable {
@@ -47,6 +48,9 @@ final class NeuralVoice: @unchecked Sendable {
   private let lock = NSLock()
   private var state = Status.idle
   private var engine: SherpaOnnxOfflineTtsWrapper?  // touched on `queue` only
+  /// The Gujarati voice, loaded the first time a Gujarati sentence is spoken.
+  private var gujarati: SherpaOnnxOfflineTtsWrapper?  // touched on `queue` only
+  private var gujaratiTried = false
 
   var status: Status {
     lock.lock()
@@ -81,7 +85,9 @@ final class NeuralVoice: @unchecked Sendable {
     guard isReady else { return nil }
     let voice = Self.voiceIndex
     let race = CeilingRace<Clip>()
-    queue.async { [self] in race.finish(generate(text, voice: voice)) }
+    queue.async { [self] in
+      race.finish(Gujarati.isGujarati(text) ? generateGujarati(text) : generate(text, voice: voice))
+    }
     let clock = Task {
       try? await Task.sleep(nanoseconds: UInt64(ceiling * 1_000_000_000))
       race.finish(nil)
@@ -120,6 +126,29 @@ final class NeuralVoice: @unchecked Sendable {
       return .failed("The model made no sound")
     }
     return .ready(warmSeconds: Date().timeIntervalSince(began))
+  }
+
+  private func generateGujarati(_ text: String) -> Clip? {
+    if gujarati == nil && !gujaratiTried {
+      gujaratiTried = true
+      if let folder = Bundle.main.resourceURL?.appendingPathComponent("voicemodel/vits-mimic3-gu_IN-cmu-indic_low") {
+        let model = folder.appendingPathComponent("gu_IN-cmu-indic_low.onnx").path
+        let tokens = folder.appendingPathComponent("tokens.txt").path
+        let data = folder.appendingPathComponent("espeak-ng-data").path
+        if [model, tokens, data].allSatisfy({ FileManager.default.fileExists(atPath: $0) }) {
+          let vits = sherpaOnnxOfflineTtsVitsModelConfig(model: model, tokens: tokens, dataDir: data)
+          var config = sherpaOnnxOfflineTtsConfig(model: sherpaOnnxOfflineTtsModelConfig(vits: vits, numThreads: 2))
+          let made = SherpaOnnxOfflineTtsWrapper(config: &config)
+          if made.tts != nil { gujarati = made }
+        }
+      }
+    }
+    guard let gujarati else { return nil }
+    let audio = gujarati.generate(text: text, sid: 0, speed: 1.0)
+    let samples = audio.samples
+    let rate = Double(audio.sampleRate)
+    guard !samples.isEmpty, rate > 0 else { return nil }
+    return Clip(samples: samples, rate: rate)
   }
 
   private func generate(_ text: String, voice: Int) -> Clip? {

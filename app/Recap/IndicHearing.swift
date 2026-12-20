@@ -14,6 +14,7 @@ final class IndicHearing: @unchecked Sendable {
   private struct ModelFile {
     let name: String
     let sha256: String
+    var source = IndicHearing.source
   }
 
   // The int8 CTC export published as udyogmandir/indicconformer-sherpa-onnx (MIT,
@@ -22,10 +23,24 @@ final class IndicHearing: @unchecked Sendable {
   private static let files = [
     ModelFile(name: "model.int8.onnx", sha256: "bf5799b637df57788bc72252195665757bf248b900aa696254dae8cd9db17995"),
     ModelFile(name: "tokens.txt", sha256: "9cee681162ec8fad9a5c359f2fb62e8f48b8a59917c3630b007cc84e2d9f5d0d"),
+    // Whisper tiny, used only to tell which language was spoken.
+    ModelFile(
+      name: "tiny-encoder.int8.onnx", sha256: "d24fb083ae3b1041fc24e97971d60e280c9342201fbb67b0ab428a8b4a51a434",
+      source: whisperSource),
+    ModelFile(
+      name: "tiny-decoder.int8.onnx", sha256: "d2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925",
+      source: whisperSource),
+  ]
+  private static let whisperSource = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/"
+  /// Whisper's codes for the languages of India. It often hears Gujarati as one of
+  /// its neighbours, and all that matters here is "not English".
+  private static let indian: Set<String> = [
+    "gu", "hi", "mr", "ur", "ne", "bn", "pa", "sa", "sd", "ta", "te", "kn", "ml", "si", "as",
   ]
 
   private let queue = DispatchQueue(label: "jarvis.indic-hearing", qos: .userInitiated)
   private var recognizer: SherpaOnnxOfflineRecognizer?  // touched on `queue` only
+  private var teller: SherpaOnnxSpokenLanguageIdentificationWrapper?  // touched on `queue` only
 
   private static var folder: URL? {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -41,11 +56,12 @@ final class IndicHearing: @unchecked Sendable {
   /// Downloads whichever file is missing. Throws when a download fails or a file is
   /// not the one that was published.
   func fetchFiles() async throws {
-    guard let folder = Self.folder, let base = URL(string: Self.source) else { throw CocoaError(.fileNoSuchFile) }
+    guard let folder = Self.folder else { throw CocoaError(.fileNoSuchFile) }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     for file in Self.files {
       let place = folder.appendingPathComponent(file.name)
       if FileManager.default.fileExists(atPath: place.path) { continue }
+      guard let base = URL(string: file.source) else { throw URLError(.badURL) }
       let (temporary, response) = try await URLSession.shared.download(from: base.appendingPathComponent(file.name))
       guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
       guard try Self.sha256(of: temporary) == file.sha256 else {
@@ -74,6 +90,37 @@ final class IndicHearing: @unchecked Sendable {
         }
         let text = recognizer.decode(samples: samples, sampleRate: 16_000).text
         cont.resume(returning: text.trimmingCharacters(in: .whitespacesAndNewlines))
+      }
+    }
+  }
+
+  /// True when the speech sounds like an Indian language rather than English.
+  /// False when it cannot tell, so English stays the default.
+  func soundsIndian(_ samples: [Float]) async -> Bool {
+    await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+      queue.async { [self] in
+        guard filesPresent, let folder = Self.folder else {
+          cont.resume(returning: false)
+          return
+        }
+        if teller == nil {
+          let whisper = sherpaOnnxSpokenLanguageIdentificationWhisperConfig(
+            encoder: folder.appendingPathComponent("tiny-encoder.int8.onnx").path,
+            decoder: folder.appendingPathComponent("tiny-decoder.int8.onnx").path)
+          var config = sherpaOnnxSpokenLanguageIdentificationConfig(whisper: whisper, numThreads: 2)
+          let made = SherpaOnnxSpokenLanguageIdentificationWrapper(config: &config)
+          if made.slid != nil { teller = made }
+        }
+        guard let teller else {
+          cont.resume(returning: false)
+          return
+        }
+        let answer = teller.decode(samples: samples, sampleRate: 16_000)
+        guard answer.result != nil else {
+          cont.resume(returning: false)
+          return
+        }
+        cont.resume(returning: Self.indian.contains(answer.lang))
       }
     }
   }

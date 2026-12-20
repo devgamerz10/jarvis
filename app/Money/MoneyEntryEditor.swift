@@ -8,6 +8,8 @@ struct MoneyEntryEditor: View {
   let isNew: Bool
   let onSave: (MoneyEntry) -> Void
   let onDelete: (() -> Void)?
+  /// Shown under the amount when the entry was read from a bill.
+  private let notice: String?
 
   private let id: UUID
   @State private var amountText: String
@@ -20,23 +22,25 @@ struct MoneyEntryEditor: View {
   @FocusState private var amountFocused: Bool
   @Environment(\.dismiss) private var dismiss
 
-  /// `entry` nil adds a new expense dated `now`.
+  /// `entry` nil adds a new expense dated `now`, or one read from a bill.
   init(
     entry: MoneyEntry?,
     now: Date = Date(),
+    prefill: BillPrefill? = nil,
     onSave: @escaping (MoneyEntry) -> Void,
     onDelete: (() -> Void)? = nil
   ) {
     self.isNew = entry == nil
     self.onSave = onSave
     self.onDelete = onDelete
+    notice = prefill?.message
     id = entry?.id ?? UUID()
-    _amountText = State(initialValue: entry.map { Self.typed($0.paise) } ?? "")
+    _amountText = State(initialValue: entry.map { Self.typed($0.paise) } ?? prefill?.paise.map(Self.typed) ?? "")
     _isIncome = State(initialValue: entry?.isIncome ?? false)
-    _category = State(initialValue: entry?.category ?? .food)
+    _category = State(initialValue: entry?.category ?? prefill?.category ?? .food)
     _isBusiness = State(initialValue: entry?.isBusiness ?? false)
-    _note = State(initialValue: entry?.note ?? "")
-    _date = State(initialValue: entry?.date ?? now)
+    _note = State(initialValue: entry?.note ?? prefill?.note ?? "")
+    _date = State(initialValue: entry?.date ?? prefill?.date ?? now)
   }
 
   /// 45050 -> "450.50", 45000 -> "450": plain digits that are easy to edit.
@@ -56,7 +60,7 @@ struct MoneyEntryEditor: View {
   var body: some View {
     NavigationStack {
       Form {
-        Section("Amount") {
+        Section {
           HStack(spacing: Theme.Space.x6) {
             Text(verbatim: "₹")
               .foregroundStyle(Theme.muted)
@@ -72,6 +76,10 @@ struct MoneyEntryEditor: View {
             Text("Income").tag(true)
           }
           .pickerStyle(.segmented)
+        } header: {
+          Text("Amount")
+        } footer: {
+          if let notice { Text(notice) }
         }
         Section {
           Picker("Category", selection: $category) {

@@ -1,5 +1,6 @@
 // On-device text recognition with Vision. Nothing leaves the phone.
 
+import JarvisCore
 import UIKit
 import Vision
 
@@ -8,6 +9,16 @@ enum TextReader {
   /// that sit side by side on one row are joined left to right, so a bill's
   /// "Total" and "450.00" become one line. Empty when nothing could be read.
   static func lines(in image: UIImage, mergingRows: Bool) async -> [String] {
+    await rows(in: image, mergingRows: mergingRows).map(\.text)
+  }
+
+  /// The same lines, each with its height as a share of the page, so a bill's
+  /// shop name can be told by its size.
+  static func receiptLines(in image: UIImage) async -> [ReceiptLine] {
+    await rows(in: image, mergingRows: true).map { ReceiptLine($0.text, height: Double($0.height)) }
+  }
+
+  private static func rows(in image: UIImage, mergingRows: Bool) async -> [Row] {
     guard let cgImage = image.cgImage else { return [] }
     let orientation = visionOrientation(image.imageOrientation)
     return await Task.detached(priority: .userInitiated) {
@@ -15,12 +26,17 @@ enum TextReader {
     }.value
   }
 
+  private struct Row {
+    let text: String
+    let height: CGFloat
+  }
+
   private struct Piece {
     let text: String
     let box: CGRect  // Vision's normalised box, origin at the bottom left
   }
 
-  private static func recognise(_ cgImage: CGImage, orientation: CGImagePropertyOrientation, mergingRows: Bool) -> [String] {
+  private static func recognise(_ cgImage: CGImage, orientation: CGImagePropertyOrientation, mergingRows: Bool) -> [Row] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = true
@@ -41,7 +57,7 @@ enum TextReader {
       if abs(a.box.midY - b.box.midY) > 0.0001 { return a.box.midY > b.box.midY }
       return a.box.minX < b.box.minX
     }
-    guard mergingRows else { return ordered.map(\.text) }
+    guard mergingRows else { return ordered.map { Row(text: $0.text, height: $0.box.height) } }
 
     var rows: [[Piece]] = []
     for piece in ordered {
@@ -53,7 +69,9 @@ enum TextReader {
       }
     }
     return rows.map { row in
-      row.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: " ")
+      Row(
+        text: row.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: " "),
+        height: row.map { $0.box.height }.max() ?? 0)
     }
   }
 

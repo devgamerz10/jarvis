@@ -73,6 +73,8 @@ final class Listener: ObservableObject {
   @Published private(set) var isBluetooth: Bool = false
   /// How loud the microphone is now, 0 to 1. Read by the Dynamic Island.
   private(set) var level: Double = 0
+  /// The last thing said, as 16 kHz samples; kept only while Gujarati is switched on.
+  private(set) var lastAudio: [Float] = []
 
   /// Reads whether the glasses are available as a microphone without opening it,
   /// so the screens are right before the first conversation. The category is set
@@ -104,6 +106,11 @@ final class Listener: ObservableObject {
     partial = ""
     level = 0
     defer { level = 0 }
+    lastAudio = []
+    // English words are not what ends a Gujarati sentence, so quiet ends it too.
+    let keepAudio = GujaratiPack.isUsable
+    var loudTicks = 0
+    var lastLoud = Date()
     guard await VoiceSession.permissionsGranted() else { throw ListenerError.notAllowed }
     guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
       recognizer.supportsOnDeviceRecognition
@@ -120,7 +127,7 @@ final class Listener: ObservableObject {
     while true {
       // Cancelled while waiting: do not open the microphone again after it was closed.
       if stopRequested || Task.isCancelled { throw ListenerError.lostMicrophone }
-      let run = ListenRun()
+      let run = ListenRun(keepAudio: keepAudio)
       current = run
       do {
         let route = try run.start(with: recognizer, preferGlasses: reopens == 0)
@@ -168,6 +175,10 @@ final class Listener: ObservableObject {
           hardLimit = hardLimit.addingTimeInterval(passed)
         }
         lastTick = now
+        if keepAudio && !micPaused && snap.level > 0.45 {
+          loudTicks += 1
+          lastLoud = now
+        }
         if snap.text != lastText {
           lastText = snap.text
           lastChange = now
@@ -182,12 +193,15 @@ final class Listener: ObservableObject {
         let heardSomething = !Self.join(kept, lastText).isEmpty
         if heardSomething && now.timeIntervalSince(lastChange) >= silenceSeconds { break }
         if !heardSomething && now.timeIntervalSince(start) >= noSpeechSeconds { break }
+        // Speech the English recogniser made nothing of, then quiet: it was Gujarati.
+        if !heardSomething && loudTicks >= 5 && now.timeIntervalSince(lastLoud) >= silenceSeconds { break }
       }
 
       if interrupted {
         // Review Focus 5: the route changed (glasses dropped); reopen once on what is left.
         kept = Self.join(kept, lastText)
         run.cancel()
+        lastAudio += run.audio
         current = nil
         if Date() >= deadline || stopRequested || Task.isCancelled {
           partial = kept
@@ -218,6 +232,7 @@ final class Listener: ObservableObject {
       }
       let text = Self.join(kept, run.snapshot.text)
       run.cancel()
+      lastAudio += run.audio
       if current === run { current = nil }
       partial = text
       return text
@@ -266,6 +281,13 @@ private final class ListenRun: @unchecked Sendable {
 
   private let engine = AVAudioEngine()
   private let request = SFSpeechAudioBufferRecognitionRequest()
+  private let utterance: UtteranceAudio?
+
+  init(keepAudio: Bool = false) {
+    utterance = keepAudio ? UtteranceAudio() : nil
+  }
+
+  var audio: [Float] { utterance?.taken ?? [] }
   private var task: SFSpeechRecognitionTask?
   private var observers: [NSObjectProtocol] = []
   private var tapInstalled = false
@@ -298,6 +320,7 @@ private final class ListenRun: @unchecked Sendable {
       // While the microphone is off, nothing it hears reaches the recogniser.
       if self?.isMuted == true { return }
       request.append(buffer)
+      self?.utterance?.append(buffer)
       self?.measure(buffer)
     }
     tapInstalled = true

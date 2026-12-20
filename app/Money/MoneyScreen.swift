@@ -10,10 +10,12 @@ import SwiftUI
 private enum MoneyEditTarget: Identifiable {
   case new
   case entry(MoneyEntry)
+  case bill(BillPrefill)
 
   var id: String {
     switch self {
     case .new: return "new"
+    case .bill: return "bill"
     case .entry(let entry): return entry.id.uuidString
     }
   }
@@ -38,6 +40,7 @@ struct MoneyScreen: View {
   @State private var editing: MoneyEditTarget?
   @State private var budgeting: MoneyBudgetTarget?
   @State private var pendingDelete: MoneyEntry?
+  @State private var scanningBill = false
 
   var body: some View {
     TimelineView(.everyMinute) { context in
@@ -47,6 +50,7 @@ struct MoneyScreen: View {
     .sheet(item: $editing) { target in
       entryEditor(target)
     }
+    .billScanner(start: $scanningBill) { editing = .bill($0) }
     .sheet(item: $budgeting) { target in
       budgetEditor(target)
     }
@@ -79,7 +83,14 @@ struct MoneyScreen: View {
         onForward: { store.stepMonth(by: 1) },
         onAdd: { editing = .new })
         .padding(.top, Theme.Space.x12)
-        .bareRow(below: Theme.Space.x16)
+        .bareRow(below: Theme.Space.x12)
+
+      Button { scanningBill = true } label: {
+        CaptureButtonLabel(title: "Scan a bill", symbol: "doc.text.viewfinder", isMain: false)
+      }
+      .buttonStyle(PressStyle())
+      .accessibilityHint("Photographs a bill and fills in a new entry for you to check.")
+      .bareRow(below: Theme.Space.x16)
 
       MascotLine(mood: mascot.mood, text: mascot.text)
         .bareRow(below: Theme.Space.x16)
@@ -179,6 +190,12 @@ struct MoneyScreen: View {
       MoneyEntryEditor(
         entry: nil,
         now: newEntryDate(now: Date()),
+        onSave: { store.add($0) })
+    case .bill(let prefill):
+      MoneyEntryEditor(
+        entry: nil,
+        now: prefill.date,
+        prefill: prefill,
         onSave: { store.add($0) })
     case .entry(let entry):
       MoneyEntryEditor(

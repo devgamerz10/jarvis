@@ -11,6 +11,7 @@ struct StatusScreen: View {
   @ObservedObject var button: GlassesButton
 
   @AppStorage("speakBack") private var speakBack = true
+  @ObservedObject private var gujaratiPack = GujaratiPack.shared
   @AppStorage(NeuralVoice.enabledKey) private var naturalVoice = true
   @AppStorage(NeuralVoice.voiceKey) private var voiceIndex = NeuralVoice.defaultVoice
   @AppStorage("meetingLead") private var meetingLead = 10
@@ -162,6 +163,14 @@ struct StatusScreen: View {
         }
         .padding(.vertical, Theme.Space.x8)
         .overlay(alignment: .top) { RowDivider(hidden: false) }
+      }
+      SettingRow(title: "Gujarati", detail: gujaratiPack.detail) {
+        if gujaratiPack.state == .fetching {
+          ProgressView()
+        } else {
+          Image(systemName: gujaratiPack.state == .ready ? "checkmark.circle.fill" : "arrow.down.circle")
+            .foregroundStyle(Theme.accent)
+        }
       }
       SettingRow(title: "Morning brief at 8:00 AM", detail: "The day's reminders on the Lock Screen") {
         Toggle("Morning brief at 8:00 AM", isOn: $morningBrief)

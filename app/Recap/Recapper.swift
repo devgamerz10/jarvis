@@ -47,15 +47,16 @@ struct Recapper {
     return false
   }
 
-  func summarise(_ transcript: String) async -> Result {
+  func summarise(_ transcript: String, gujarati: Bool = false) async -> Result {
     let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty, Self.isAvailable else { return .failed }
 
-    let chunks = Chunker.chunks(of: text, maxCharacters: Self.chunkCharacters)
+    // Gujarati letters cost the model several times more room than English ones.
+    let chunks = Chunker.chunks(of: text, maxCharacters: gujarati ? Self.chunkCharacters / 4 : Self.chunkCharacters)
     var points: [String] = []
     var actions: [String] = []
     for (index, chunk) in chunks.enumerated() {
-      guard let partNotes = await notes(for: chunk, part: index + 1, of: chunks.count) else { return .failed }
+      guard let partNotes = await notes(for: chunk, part: index + 1, of: chunks.count, gujarati: gujarati) else { return .failed }
       points += RecapMerge.clean(partNotes.points)
       actions += RecapMerge.clean(partNotes.actions)
     }
@@ -105,8 +106,11 @@ struct Recapper {
     .joined(separator: " ")
   }
 
-  private func notes(for chunk: String, part: Int, of total: Int) async -> RecapChunkNotes? {
-    let prompt = "Transcript, part \(part) of \(total):\n\(chunk)"
+  private func notes(for chunk: String, part: Int, of total: Int, gujarati: Bool) async -> RecapChunkNotes? {
+    let language = gujarati
+      ? "The transcript is in Gujarati, with English words spelt in Gujarati letters. Write the notes in English.\n"
+      : ""
+    let prompt = language + "Transcript, part \(part) of \(total):\n\(chunk)"
     return await Self.withinCeiling {
       let session = LanguageModelSession(
         instructions: """

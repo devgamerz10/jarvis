@@ -15,6 +15,13 @@ if [ ! -f voicemodel/kokoro-en-v0_19/model.onnx ]; then
   tar xjf kokoro.tar.bz2 -C voicemodel
   rm kokoro.tar.bz2
 fi
+# The Gujarati voice (about 80 MB), from the same releases.
+if [ ! -f voicemodel/vits-mimic3-gu_IN-cmu-indic_low/gu_IN-cmu-indic_low.onnx ]; then
+  curl -fL --retry 3 -o gujarati.tar.bz2 \
+    https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-mimic3-gu_IN-cmu-indic_low.tar.bz2
+  tar xjf gujarati.tar.bz2 -C voicemodel
+  rm gujarati.tar.bz2
+fi
 ls -la voicemodel/kokoro-en-v0_19
 test -d voicemodel/kokoro-en-v0_19/espeak-ng-data || { echo "Voice model is incomplete"; exit 1; }
 

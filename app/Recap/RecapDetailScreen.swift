@@ -71,6 +71,19 @@ struct RecapDetailScreen: View {
     }
     if let recap = store.recap(recapID) {
       ToolbarItem(placement: .primaryAction) {
+        Button {
+          let speaker = AppRuntime.shared.speaker
+          if speaker.isBusy {
+            speaker.stop()
+          } else {
+            Task { await speaker.say(spokenText(recap), playbackOnly: true) }
+          }
+        } label: {
+          Image(systemName: "speaker.wave.2")
+        }
+        .accessibilityLabel("Listen to this recap. Tap again to stop")
+      }
+      ToolbarItem(placement: .primaryAction) {
         ShareLink(item: shareText(recap), subject: Text(recap.title)) {
           Image(systemName: "square.and.arrow.up")
         }
@@ -95,6 +108,22 @@ struct RecapDetailScreen: View {
         .accessibilityLabel("More")
       }
     }
+  }
+
+  /// What the Listen button reads: the summary and the action items when there are
+  /// any, the transcript otherwise.
+  private func spokenText(_ recap: Recap) -> String {
+    guard !recap.summary.isEmpty else { return recap.transcript }
+    func sentence(_ line: String) -> String {
+      let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+      return ".!?".contains(trimmed.last ?? ".") ? trimmed : trimmed + "."
+    }
+    var parts = recap.summary.map(sentence)
+    if !recap.actions.isEmpty {
+      parts.append("Action items.")
+      parts += recap.actions.map(sentence)
+    }
+    return parts.joined(separator: " ")
   }
 
   private func shareText(_ recap: Recap) -> String {

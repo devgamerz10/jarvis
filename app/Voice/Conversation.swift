@@ -33,6 +33,11 @@ final class Conversation: ObservableObject {
   private var flowID: UUID?
   private let readyCue = ReadyCue()
   private var cue: Cue = .spoken
+  /// What the English recogniser made of the last sentence, kept in case the
+  /// Gujarati reading of it turns out not to be a command.
+  private var englishHeard = ""
+  /// True while the conversation is in Gujarati, so the replies are too.
+  private var inGujarati = false
 
   private static let alertsOff = "Alerts are off, so I can't remind you."
   private static let stillUnsure = "I still can't tell which one, so I changed nothing."
@@ -139,7 +144,26 @@ final class Conversation: ObservableObject {
     if cue == .spoken { await speaker.say("Yes?") }
     guard !Task.isCancelled, let first = await hear() else { return }
 
-    let text = first.trimmingCharacters(in: .whitespacesAndNewlines)
+    var text = first.trimmingCharacters(in: .whitespacesAndNewlines)
+    inGujarati = false
+    if Gujarati.isGujarati(text) {
+      if let command = Gujarati.parse(text, now: Date(), calendar: calendar) {
+        // The rules rebuild the command in English; the replies go back in Gujarati.
+        inGujarati = true
+        text = command.english
+      } else {
+        // Not a Gujarati command: it may have been English that only sounded Indian.
+        let english = englishHeard.trimmingCharacters(in: .whitespacesAndNewlines)
+        if english.isEmpty {
+          inGujarati = true
+          mood = .oops
+          await say(Gujarati.notUnderstood, always: true)
+          return
+        }
+        text = english
+        lastHeard = english
+      }
+    }
     if text.isEmpty {
       // Review Focus 3: nothing heard means no model call and nothing saved.
       mood = .oops
@@ -151,7 +175,7 @@ final class Conversation: ObservableObject {
     mood = .think
     if let route = route, let sentence = await route(text) {
       guard !Task.isCancelled else { return }
-      lastHeard = text
+      if !inGujarati { lastHeard = text }
       mood = .happy
       // An answer he asked for is always spoken; "speak back" is about confirmations.
       await say(sentence, always: Knowledge.isQuestion(text))
@@ -162,8 +186,16 @@ final class Conversation: ObservableObject {
     var outcome = plan(heard, isFollowUp: false)
 
     if asksBack(outcome) {
-      await say(Phrases.confirmation(for: outcome, now: Date(), calendar: calendar), always: true)
-      guard !Task.isCancelled, let reply = await hear() else { return }
+      await say(confirmation(for: outcome, now: Date()), always: true)
+      guard !Task.isCancelled, let answered = await hear() else { return }
+      var reply = answered
+      if Gujarati.isGujarati(reply) {
+        if case .choose = outcome {
+          reply = Gujarati.romanise(reply)
+        } else {
+          reply = Gujarati.toEnglishTime(reply, now: Date(), calendar: calendar) ?? ""
+        }
+      }
       phase = .thinking
       mood = .think
       if case .choose = outcome {
@@ -202,7 +234,7 @@ final class Conversation: ObservableObject {
       store.apply(outcome)
       await notifier.sync(with: store.items)
       guard !Task.isCancelled else { return }
-      var sentence = Phrases.confirmation(for: outcome, now: now, calendar: calendar)
+      var sentence = confirmation(for: outcome, now: now)
       if let warning = alertWarning(for: outcome) {
         sentence += " " + warning
       }
@@ -210,9 +242,9 @@ final class Conversation: ObservableObject {
       await say(sentence, always: false)
 
     case .answer(let items):
-      let facts = Phrases.confirmation(for: outcome, now: now, calendar: calendar, askedDay: heard.detected)
+      let facts = confirmation(for: outcome, now: now, askedDay: heard.detected)
       var sentence = facts
-      if !items.isEmpty, let worded = await understander.wordAnswer(to: heard.text, facts: facts) {
+      if !inGujarati, !items.isEmpty, let worded = await understander.wordAnswer(to: heard.text, facts: facts) {
         sentence = worded
       }
       guard !Task.isCancelled else { return }
@@ -229,8 +261,17 @@ final class Conversation: ObservableObject {
 
     case .refuse, .askBack, .choose:
       mood = .oops
-      await say(Phrases.confirmation(for: outcome, now: now, calendar: calendar), always: true)
+      await say(confirmation(for: outcome, now: now), always: true)
     }
+  }
+
+  /// The sentence for an outcome, in Gujarati when he spoke Gujarati and there is
+  /// Gujarati wording for it.
+  private func confirmation(for outcome: Outcome, now: Date, askedDay: Date? = nil) -> String {
+    if inGujarati, let gujarati = Gujarati.confirmation(for: outcome, now: now, calendar: calendar, askedDay: askedDay) {
+      return gujarati
+    }
+    return Phrases.confirmation(for: outcome, now: now, calendar: calendar, askedDay: askedDay)
   }
 
   /// The heard text, or nil when listening failed (already spoken) or was cancelled.
@@ -244,6 +285,21 @@ final class Conversation: ObservableObject {
       let text = try await listener.listen(onReady: ready)
       guard !Task.isCancelled else { return nil }
       lastHeard = text
+      englishHeard = text
+      // The same audio again, through the Gujarati model, when it did not sound English.
+      let audio = listener.lastAudio
+      if GujaratiPack.isUsable, audio.count > Int(UtteranceAudio.rate / 2),
+        await IndicHearing.shared.soundsIndian(audio)
+      {
+        phase = .thinking
+        mood = .think
+        let gujarati = await IndicHearing.shared.transcribe(audio)
+        guard !Task.isCancelled else { return nil }
+        if !gujarati.isEmpty {
+          lastHeard = gujarati
+          return gujarati
+        }
+      }
       return text
     } catch {
       guard !Task.isCancelled else { return nil }
@@ -291,6 +347,8 @@ final class Conversation: ObservableObject {
   /// Speaks unless it is a confirmation and speak-back is off; questions are always spoken.
   private func say(_ sentence: String, always: Bool) async {
     guard !Task.isCancelled else { return }
+    // A sentence from the English rules, said in Gujarati when it has Gujarati wording.
+    let sentence = inGujarati ? (Gujarati.fixed(sentence) ?? sentence) : sentence
     lastSentence = sentence
     guard always || speakBack else { return }
     phase = .speaking

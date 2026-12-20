@@ -115,13 +115,7 @@ final class RecapStore: ObservableObject {
 
     guard !transcript.isEmpty else { return RecapPhrases.nothingHeard }
 
-    // The on-device model cannot read Gujarati: keep the transcript and say so.
-    if recordingLanguage == .gujarati {
-      insert(Recap(
-        title: title, startedAt: began, endedAt: endedAt, transcript: transcript,
-        note: GujaratiPhrases.noSummary))
-      return GujaratiPhrases.saved
-    }
+    let inGujarati = recordingLanguage == .gujarati
 
     // Save the transcript first, so it survives even if summarising is cut short.
     var recap = Recap(
@@ -131,10 +125,11 @@ final class RecapStore: ObservableObject {
     summarisingID = recap.id
     defer { summarisingID = nil }
 
-    let result = await recapper.summarise(transcript)
+    let result = await recapper.summarise(transcript, gujarati: inGujarati)
     recap.summary = result.summary
     recap.actions = result.actions
-    recap.note = result.note
+    // Apple's model is not made for Gujarati, so it may decline: say that plainly.
+    recap.note = inGujarati && result.summary.isEmpty ? GujaratiPhrases.noSummary : result.note
 
     // The recap may have been renamed or deleted while the summary was written.
     if let latest = self.recap(recap.id) {
@@ -146,7 +141,7 @@ final class RecapStore: ObservableObject {
       replace(updated)
     }
 
-    if recap.summary.isEmpty { return RecapPhrases.notSummarised }
+    if recap.summary.isEmpty { return inGujarati ? GujaratiPhrases.saved : RecapPhrases.notSummarised }
     return RecapPhrases.saved(points: recap.summary.count, actions: recap.actions.count)
   }
 

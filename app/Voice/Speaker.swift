@@ -201,6 +201,23 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     }
     let rest = current.trimmingCharacters(in: .whitespaces)
     if !rest.isEmpty { result.append(rest) }
+    // A transcript has no full stops: cut what is still long at spaces, so a voice
+    // model is never handed a minute of speech as one sentence.
+    return result.flatMap { pieces(of: $0, longest: 140) }
+  }
+
+  private static func pieces(of sentence: String, longest: Int) -> [String] {
+    guard sentence.count > longest else { return [sentence] }
+    var result: [String] = []
+    var current = ""
+    for word in sentence.split(separator: " ") {
+      if !current.isEmpty && current.count + word.count + 1 > longest {
+        result.append(current)
+        current = ""
+      }
+      current += current.isEmpty ? String(word) : " " + word
+    }
+    if !current.isEmpty { result.append(current) }
     return result
   }
 
