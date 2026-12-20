@@ -189,10 +189,16 @@ final class Listener: ObservableObject {
           interrupted = true
           break
         }
-        if snap.isFinal || snap.failed || now >= deadline { break }
+        if now >= deadline { break }
+        // The English recogniser gives up, or stops finding words, in the middle of a
+        // Gujarati sentence. While he is still speaking, keep the microphone open.
+        let stillSpeaking = keepAudio && loudTicks >= 3 && now.timeIntervalSince(lastLoud) < silenceSeconds
+        if (snap.isFinal || snap.failed) && !stillSpeaking { break }
         let heardSomething = !Self.join(kept, lastText).isEmpty
-        if heardSomething && now.timeIntervalSince(lastChange) >= silenceSeconds { break }
-        if !heardSomething && now.timeIntervalSince(start) >= noSpeechSeconds { break }
+        // In a noisy room the quiet never comes, so words that stopped long ago end it too.
+        let wordsStopped = now.timeIntervalSince(lastChange)
+        if heardSomething && wordsStopped >= silenceSeconds && (!stillSpeaking || wordsStopped >= 6) { break }
+        if !heardSomething && !stillSpeaking && now.timeIntervalSince(start) >= noSpeechSeconds { break }
         // Speech the English recogniser made nothing of, then quiet: it was Gujarati.
         if !heardSomething && loudTicks >= 5 && now.timeIntervalSince(lastLoud) >= silenceSeconds { break }
       }

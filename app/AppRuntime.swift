@@ -123,6 +123,11 @@ final class AppRuntime {
       if recaps.isRecording && conversation.phase != .idle { recaps.holdMicrophone() }
       return sentence
     }
+    if let command = RescheduleCommand.parse(text) {
+      let plan = command.plan(store.items, now: now, calendar: .current)
+      store.move(plan.moved)
+      return command.sentence(moved: plan.moved.count, repeating: plan.repeating)
+    }
     if let command = CaptureCommand.parse(text) {
       capture.mode = command
       return CapturePhrases.opening(command)

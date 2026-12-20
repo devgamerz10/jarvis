@@ -12,6 +12,7 @@ struct StatusScreen: View {
 
   @AppStorage("speakBack") private var speakBack = true
   @ObservedObject private var gujaratiPack = GujaratiPack.shared
+  @StateObject private var offline = OfflineStatus()
   @AppStorage(NeuralVoice.enabledKey) private var naturalVoice = true
   @AppStorage(NeuralVoice.voiceKey) private var voiceIndex = NeuralVoice.defaultVoice
   @AppStorage("meetingLead") private var meetingLead = 10
@@ -163,6 +164,13 @@ struct StatusScreen: View {
         }
         .padding(.vertical, Theme.Space.x8)
         .overlay(alignment: .top) { RowDivider(hidden: false) }
+      }
+      SettingRow(
+        title: "Works offline", detail: offline.detail(gujaratiReady: gujaratiPack.state == .ready)
+      ) {
+        Image(systemName: offline.isOffline ? "airplane" : "checkmark.circle.fill")
+          .foregroundStyle(Theme.accent)
+          .accessibilityHidden(true)
       }
       SettingRow(title: "Gujarati", detail: gujaratiPack.detail) {
         if gujaratiPack.state == .fetching {

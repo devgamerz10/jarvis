@@ -35,6 +35,7 @@ final class GujaratiPack: ObservableObject {
   func prepare() {
     if Self.isUsable {
       state = .ready
+      IndicHearing.shared.warm()
       return
     }
     guard state != .fetching else { return }
@@ -43,6 +44,7 @@ final class GujaratiPack: ObservableObject {
       do {
         try await IndicHearing.shared.fetchFiles()
         state = .ready
+        IndicHearing.shared.warm()
       } catch {
         state = .failed
       }

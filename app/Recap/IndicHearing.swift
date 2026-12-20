@@ -79,6 +79,14 @@ final class IndicHearing: @unchecked Sendable {
     }
   }
 
+  /// Loads both models ahead of time, so the first Gujarati sentence does not wait for them.
+  func warm() {
+    queue.async { [self] in
+      _ = loaded()
+      _ = tellerLoaded()
+    }
+  }
+
   /// The passage as Gujarati text; empty when nothing was said or the model is not there.
   /// `samples` are mono, 16 kHz.
   func transcribe(_ samples: [Float]) async -> String {
@@ -99,19 +107,7 @@ final class IndicHearing: @unchecked Sendable {
   func soundsIndian(_ samples: [Float]) async -> Bool {
     await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
       queue.async { [self] in
-        guard filesPresent, let folder = Self.folder else {
-          cont.resume(returning: false)
-          return
-        }
-        if teller == nil {
-          let whisper = sherpaOnnxSpokenLanguageIdentificationWhisperConfig(
-            encoder: folder.appendingPathComponent("tiny-encoder.int8.onnx").path,
-            decoder: folder.appendingPathComponent("tiny-decoder.int8.onnx").path)
-          var config = sherpaOnnxSpokenLanguageIdentificationConfig(whisper: whisper, numThreads: 2)
-          let made = SherpaOnnxSpokenLanguageIdentificationWrapper(config: &config)
-          if made.slid != nil { teller = made }
-        }
-        guard let teller else {
+        guard tellerLoaded(), let teller else {
           cont.resume(returning: false)
           return
         }
@@ -126,6 +122,18 @@ final class IndicHearing: @unchecked Sendable {
   }
 
   // MARK: - On the queue
+
+  private func tellerLoaded() -> Bool {
+    if teller != nil { return true }
+    guard filesPresent, let folder = Self.folder else { return false }
+    let whisper = sherpaOnnxSpokenLanguageIdentificationWhisperConfig(
+      encoder: folder.appendingPathComponent("tiny-encoder.int8.onnx").path,
+      decoder: folder.appendingPathComponent("tiny-decoder.int8.onnx").path)
+    var config = sherpaOnnxSpokenLanguageIdentificationConfig(whisper: whisper, numThreads: 2)
+    let made = SherpaOnnxSpokenLanguageIdentificationWrapper(config: &config)
+    if made.slid != nil { teller = made }
+    return teller != nil
+  }
 
   private func loaded() -> Bool {
     if recognizer != nil { return true }

@@ -53,6 +53,7 @@ public enum ItemChange: Equatable, Sendable {
     case saved(Item)              // a new item was added
     case updated(previous: Item)  // an item was changed; this is how it was before
     case removed(Item)            // an item was deleted
+    case moved(previous: [Item])  // several items moved at once; how they were before
 
     /// `items` with this change undone.
     public func reverted(in items: [Item]) -> [Item] {
@@ -70,6 +71,8 @@ public enum ItemChange: Equatable, Sendable {
         case .removed(let item):
             if items.contains(where: { $0.id == item.id }) { return items }
             return items + [item]
+        case .moved(let previous):
+            return items.map { item in previous.first { $0.id == item.id } ?? item }
         }
     }
 }

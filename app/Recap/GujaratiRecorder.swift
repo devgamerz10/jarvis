@@ -55,7 +55,9 @@ final class GujaratiRecorder: ObservableObject {
         throw GujaratiListeningError.filesFailed
       }
     }
-    guard await hearing.load() else { throw GujaratiListeningError.filesFailed }
+    // The microphone opens at once; the model loads beside it, and what is said
+    // meanwhile waits in memory to be read.
+    hearing.warm()
 
     let run = GujaratiRun()
     do {

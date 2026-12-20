@@ -63,6 +63,14 @@ final class ItemStore: ObservableObject {
     commit(next)
   }
 
+  /// Moves several items in one step, so one "cancel that" puts them all back.
+  func move(_ changed: [Item]) {
+    let previous = items.filter { item in changed.contains { $0.id == item.id } }
+    guard !previous.isEmpty else { return }
+    lastChange = .moved(previous: previous)
+    commit(items.map { item in changed.first { $0.id == item.id } ?? item })
+  }
+
   func remove(_ id: UUID) {
     guard let item = items.first(where: { $0.id == id }) else { return }
     lastChange = .removed(item)
