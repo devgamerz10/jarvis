@@ -45,6 +45,16 @@ if [ ! -d vendor/build-apple/llama.xcframework ]; then
   unzip -q llama.zip -d vendor
   rm llama.zip
 fi
+# transcribe.cpp (MIT), for the throwaway test of Flex on the phone.
+if [ ! -d vendor/TranscribeCpp.xcframework ]; then
+  curl -fL --retry 3 -o transcribe.zip \
+    https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/TranscribeCpp.xcframework.zip
+  echo "f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd  transcribe.zip" | shasum -a 256 -c -
+  unzip -q transcribe.zip -d vendor
+  rm transcribe.zip
+fi
+# MLX, under the Arjun voice, compiles its own graphics code.
+xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
 ls -la voicemodel/kokoro-en-v0_19
 test -d voicemodel/kokoro-en-v0_19/espeak-ng-data || { echo "Voice model is incomplete"; exit 1; }
 
@@ -57,7 +67,7 @@ xcodegen generate
 # The full log goes to a file; the console gets the lines worth reading.
 # PIPESTATUS keeps xcodebuild's own exit code, so a failed build fails the job.
 set +e
-xcodebuild build   -project Jarvis.xcodeproj   -scheme Jarvis   -configuration Release   -destination 'generic/platform=iOS'   -derivedDataPath build   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""   CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}"   META_APP_ID="${META_APP_ID:-0}" META_CLIENT_TOKEN="${META_CLIENT_TOKEN:-0}" META_TEAM_ID="${META_TEAM_ID:-}"   OTHER_SWIFT_FLAGS='-Xfrontend -warn-long-expression-type-checking=500 -Xfrontend -warn-long-function-bodies=1000'   2>&1 | tee xcodebuild.log   | grep --line-buffered -E "^(Resolve|Fetching|Computing|Checking out|SwiftCompile|SwiftDriver|CompileSwift|Ld|GenerateDSYM|CopySwiftLibs|ProcessXCFramework|ExtractAppIntents|Strip|Copy) |error:|warning:|BUILD "   | cut -c1-200
+xcodebuild build   -project Jarvis.xcodeproj   -scheme Jarvis   -configuration Release   -destination 'generic/platform=iOS'   -derivedDataPath build   -skipPackagePluginValidation   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""   CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}"   META_APP_ID="${META_APP_ID:-0}" META_CLIENT_TOKEN="${META_CLIENT_TOKEN:-0}" META_TEAM_ID="${META_TEAM_ID:-}"   OTHER_SWIFT_FLAGS='-Xfrontend -warn-long-expression-type-checking=500 -Xfrontend -warn-long-function-bodies=1000'   2>&1 | tee xcodebuild.log   | grep --line-buffered -E "^(Resolve|Fetching|Computing|Checking out|SwiftCompile|SwiftDriver|CompileSwift|Ld|GenerateDSYM|CopySwiftLibs|ProcessXCFramework|ExtractAppIntents|Strip|Copy) |error:|warning:|BUILD "   | cut -c1-200
 status=${PIPESTATUS[0]}
 set -e
 
@@ -76,6 +86,10 @@ test -f "$app/voicemodel/speaker/campplus.onnx" || { echo "Speaker model is miss
 test -f "$app/voicemodel/wake/hey_jarvis.onnx" || { echo "Hey Jarvis model is missing from the app"; exit 1; }
 
 test -f "$app/Frameworks/llama.framework/llama" || { echo "The language model library is missing from the app"; exit 1; }
+
+test -f "$app/Frameworks/CTranscribe.framework/CTranscribe" || { echo "The Flex library is missing from the app"; exit 1; }
+test -f "$app/testclips/gujarati.wav" || { echo "The test clips are missing from the app"; exit 1; }
+find "$app" -name "*.metallib" | grep -qi cmlx || { echo "MLX's graphics code is missing from the app"; exit 1; }
 
 test -f "$app/PlugIns/JarvisLive.appex/JarvisLive" || { echo "Dynamic Island extension is missing"; exit 1; }
 

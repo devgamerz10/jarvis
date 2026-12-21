@@ -132,7 +132,7 @@ private final class HeardText {
 }
 
 /// Changes the microphone's audio into the format the transcriber asks for.
-private final class Resampler {
+final class Resampler {
   private let target: AVAudioFormat
   private var converter: AVAudioConverter?
 

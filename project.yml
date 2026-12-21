@@ -11,6 +11,9 @@ packages:
     exactVersion: 1.1.1
   JarvisCore:
     path: JarvisCore
+  # Throwaway test of the Arjun voice.
+  ZonosKit:
+    path: spike/ZonosKit
   # The neural voice. 1.13.8 is the last version with its own pronunciation engine,
   # which reads numbers and unusual names; 2.x skips words missing from a word list.
   SherpaOnnx:
@@ -31,6 +34,9 @@ targets:
       - path: shared
       # The voice model, downloaded by ci/ios-build.sh; kept as a folder in the app.
       - path: voicemodel
+        type: folder
+        buildPhase: resources
+      - path: spike/testclips
         type: folder
         buildPhase: resources
     settings:
@@ -61,6 +67,12 @@ targets:
       - framework: vendor/build-apple/llama.xcframework
         embed: true
         codeSign: false
+      # transcribe.cpp's iPhone build, for the throwaway test of Flex.
+      - framework: vendor/TranscribeCpp.xcframework
+        embed: true
+        codeSign: false
+      - package: ZonosKit
+        product: Zonos3Core
       - target: JarvisLive
   # The Dynamic Island and Lock Screen card.
   JarvisLive:

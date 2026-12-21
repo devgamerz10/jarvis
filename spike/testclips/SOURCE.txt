@@ -1,0 +1,1 @@
+Sixteen Gujarati test sentences from Google's FLEURS dataset (CC BY 4.0), joined into one file. clips.json also holds the Arjun voice embedding from ZONOS3-Mini (Zyphra, Apache-2.0).
