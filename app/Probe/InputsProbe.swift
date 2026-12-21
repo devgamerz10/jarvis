@@ -46,6 +46,8 @@ final class InputsProbe: ObservableObject {
   }
 
   private func run() async {
+    await GlassesToolkit.shared.waitUntilReady()
+    if Task.isCancelled { return }
     var identifier: DeviceIdentifier?
     for await identifiers in Wearables.shared.devicesStream() {
       if let first = identifiers.first {

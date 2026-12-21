@@ -1,10 +1,7 @@
-import MWDATCore
 import SwiftUI
 
 @main
 struct JarvisApp: App {
-  /// Set when the Meta toolkit cannot read its settings from Info.plist.
-  private let configureError: String?
   /// Made in `init`, before any window exists: when iOS launches Jarvis in the
   /// background for a notification's Done or Snooze, the notification delegate must
   /// already be set (it is set when the runtime makes its Notifier).
@@ -12,12 +9,7 @@ struct JarvisApp: App {
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
-    do {
-      try Wearables.configure()
-      configureError = nil
-    } catch {
-      configureError = "SDK configure failed: \(error)"
-    }
+    MainActor.assumeIsolated { GlassesToolkit.shared.begin() }
     runtime = MainActor.assumeIsolated { AppRuntime.shared }
     // The widgets get a fresh copy of the day whenever items or money change.
     MainActor.assumeIsolated { WidgetFeed.shared.start() }
@@ -51,7 +43,7 @@ struct JarvisApp: App {
         }
       }
       .task {
-        if configureError == nil { runtime.metaStart.begin() }
+        runtime.metaStart.begin()
         await runtime.notifier.requestPermission()
         runtime.resync()
       }

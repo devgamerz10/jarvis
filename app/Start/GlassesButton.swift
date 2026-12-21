@@ -43,7 +43,9 @@ final class GlassesButton: ObservableObject {
   /// Starts holding the button if the switch is on. Safe to call twice.
   func begin() {
     guard isOn, loop == nil else { return }
+    state = "Waiting for Bluetooth"
     loop = Task { [weak self] in
+      await GlassesToolkit.shared.waitUntilReady()
       var delay: UInt64 = 2_000_000_000
       while !Task.isCancelled {
         guard let self else { return }

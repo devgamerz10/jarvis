@@ -26,7 +26,9 @@ final class MetaStart: ObservableObject {
   /// Starts watching registration and keeps the voice channel open. Safe to call twice.
   func begin() {
     guard loop == nil else { return }
+    state = "Waiting for Bluetooth"
     loop = Task { [weak self] in
+      await GlassesToolkit.shared.waitUntilReady()
       var delay: UInt64 = 500_000_000
       while !Task.isCancelled {
         guard let self else { return }
@@ -45,6 +47,10 @@ final class MetaStart: ObservableObject {
 
   /// Opens Meta AI so the wearer can approve Jarvis.
   func register() {
+    guard GlassesToolkit.shared.isReady else {
+      lastError = GlassesToolkit.shared.configureError ?? "Turn on Bluetooth first"
+      return
+    }
     Task {
       do {
         try await Wearables.shared.startRegistration()
@@ -61,6 +67,7 @@ final class MetaStart: ObservableObject {
       parts.queryItems?.contains(where: { $0.name == "metaWearablesAction" }) == true
     else { return }
     Task {
+      await GlassesToolkit.shared.waitUntilReady()
       do {
         _ = try await Wearables.shared.handleUrl(url)
       } catch {

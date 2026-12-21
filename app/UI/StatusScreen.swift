@@ -59,7 +59,7 @@ struct StatusScreen: View {
     }
     .sheet(isPresented: $showProbe) {
       // Its tests use the microphone in their own way.
-      ProbeScreen(configureError: nil, metaStart: metaStart)
+      ProbeScreen(configureError: GlassesToolkit.shared.configureError, metaStart: metaStart)
         .onAppear { wakeWord.isPaused = true }
         .onDisappear { wakeWord.isPaused = false }
     }
