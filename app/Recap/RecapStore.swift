@@ -122,10 +122,26 @@ final class RecapStore: ObservableObject {
       title: title, startedAt: began, endedAt: endedAt, transcript: transcript,
       note: RecapPhrases.summaryUnavailable)
     insert(recap)
+    if inGujarati, let voices = await gujarati.separated() {
+      recap.speakers = voices.speakers
+      recap.sound = voices.sound
+      recap.lines = voices.lines.map { line in
+        var line = line
+        line.text = WordFixStore.shared.apply(line.text)
+        return line
+      }
+      if var latest = self.recap(recap.id) {
+        latest.speakers = recap.speakers
+        latest.sound = recap.sound
+        latest.lines = recap.lines
+        replace(latest)
+      }
+    }
     summarisingID = recap.id
     defer { summarisingID = nil }
 
     let result = await recapper.summarise(transcript, gujarati: inGujarati)
+    let promises = await recapper.promises(in: recap)
     recap.summary = result.summary
     recap.actions = result.actions
     // Apple's model is not made for Gujarati, so it may decline: say that plainly.
@@ -138,6 +154,7 @@ final class RecapStore: ObservableObject {
       updated.actions = recap.actions
       updated.doneActions = []
       updated.note = recap.note
+      updated.promises = promises ?? []
       replace(updated)
     }
 
@@ -153,7 +170,9 @@ final class RecapStore: ObservableObject {
     defer { summarisingID = nil }
     let inGujarati = Gujarati.isGujarati(recap.transcript)
     let result = await recapper.summarise(recap.transcript, gujarati: inGujarati)
+    let promises = await recapper.promises(in: recap)
     guard var latest = self.recap(id) else { return }
+    if let promises { latest.promises = promises }
     if result.summary.isEmpty {
       latest.note = inGujarati ? GujaratiPhrases.noSummary : result.note
     } else {
@@ -194,6 +213,23 @@ final class RecapStore: ObservableObject {
   func fix(_ id: UUID, heard: String, meant: String) {
     guard let recap = recap(id) else { return }
     replace(recap.fixing(heard, to: meant))
+  }
+
+  /// Names a voice everywhere in the meeting, or one line only.
+  func name(_ id: UUID, speaker: Int, as who: RecapWho) {
+    guard let recap = recap(id) else { return }
+    replace(recap.naming(speaker: speaker, as: who))
+  }
+
+  func name(_ id: UUID, line: Int, as who: RecapWho) {
+    guard let recap = recap(id) else { return }
+    replace(recap.naming(line: line, as: who))
+  }
+
+  func removePromise(_ id: UUID, line: Int) {
+    guard var recap = recap(id) else { return }
+    recap.promises.removeAll { $0.line == line }
+    replace(recap)
   }
 
   func toggleAction(_ id: UUID, index: Int) {

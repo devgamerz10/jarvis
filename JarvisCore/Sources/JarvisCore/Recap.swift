@@ -14,6 +14,11 @@ public struct Recap: Codable, Equatable, Identifiable, Sendable {
     public var doneActions: Set<Int>
     /// A plain sentence for the screen when something went wrong (no summary).
     public var note: String?
+    /// Who said what. All empty for meetings saved before voices were told apart.
+    public var speakers: [RecapSpeaker]
+    public var lines: [RecapLine]
+    public var sound: [RecapBar]
+    public var promises: [RecapPromise]
 
     public init(
         id: UUID = UUID(),
@@ -24,7 +29,11 @@ public struct Recap: Codable, Equatable, Identifiable, Sendable {
         summary: [String] = [],
         actions: [String] = [],
         doneActions: Set<Int> = [],
-        note: String? = nil
+        note: String? = nil,
+        speakers: [RecapSpeaker] = [],
+        lines: [RecapLine] = [],
+        sound: [RecapBar] = [],
+        promises: [RecapPromise] = []
     ) {
         self.id = id
         self.title = title
@@ -35,10 +44,15 @@ public struct Recap: Codable, Equatable, Identifiable, Sendable {
         self.actions = actions
         self.doneActions = doneActions
         self.note = note
+        self.speakers = speakers
+        self.lines = lines
+        self.sound = sound
+        self.promises = promises
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, startedAt, endedAt, transcript, summary, actions, doneActions, note
+        case speakers, lines, sound, promises
     }
 
     public init(from decoder: Decoder) throws {
@@ -52,6 +66,10 @@ public struct Recap: Codable, Equatable, Identifiable, Sendable {
         actions = try c.decodeIfPresent([String].self, forKey: .actions) ?? []
         doneActions = try c.decodeIfPresent(Set<Int>.self, forKey: .doneActions) ?? []
         note = try c.decodeIfPresent(String.self, forKey: .note)
+        speakers = try c.decodeIfPresent([RecapSpeaker].self, forKey: .speakers) ?? []
+        lines = try c.decodeIfPresent([RecapLine].self, forKey: .lines) ?? []
+        sound = try c.decodeIfPresent([RecapBar].self, forKey: .sound) ?? []
+        promises = try c.decodeIfPresent([RecapPromise].self, forKey: .promises) ?? []
     }
 
     /// Whole seconds between start and end, never negative.
@@ -336,6 +354,23 @@ public enum RecapExport {
             for (index, action) in recap.actions.enumerated() {
                 lines.append((recap.doneActions.contains(index) ? "- [x] " : "- [ ] ") + action)
             }
+        }
+        if !recap.promises.isEmpty {
+            lines.append("")
+            lines.append("Promises")
+            for promise in recap.promises {
+                let who = recap.speaker(of: promise)?.label ?? "Someone"
+                let when = promise.when.map { ", " + $0 } ?? ""
+                lines.append("- " + who + ": " + promise.text + when)
+            }
+        }
+        if recap.hasVoices {
+            lines.append("")
+            lines.append("Who said what")
+            for line in recap.lines {
+                lines.append(recap.speaker(line.speaker).label + (line.sure ? ": " : " (?): ") + line.text)
+            }
+            return lines.joined(separator: "\n")
         }
         let transcript = recap.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if !transcript.isEmpty {

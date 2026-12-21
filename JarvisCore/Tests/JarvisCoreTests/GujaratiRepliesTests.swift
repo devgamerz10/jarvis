@@ -345,11 +345,11 @@ final class GujaratiPhrasesTests: XCTestCase {
     func testMoneyNoted() {
         let tea = MoneyEntry(paise: 50_000, isIncome: false, isBusiness: false,
                              category: .food, note: "tea snacks", date: now)
-        XCTAssertEqual(Gujarati.moneyNoted(tea), "અંગત ખર્ચ નોંધી લીધો, પાંચસો રૂપિયા, ખાવા-પીવામાં.")
+        XCTAssertEqual(Gujarati.moneyNoted(tea), "ખર્ચ નોંધી લીધો, પાંચસો રૂપિયા, ખાવા-પીવામાં.")
 
         let courier = MoneyEntry(paise: 350_000, isIncome: false, isBusiness: true,
                                  category: .other, note: "courier", date: now)
-        XCTAssertEqual(Gujarati.moneyNoted(courier), "ધંધાનો ખર્ચ નોંધી લીધો, ત્રણ હજાર પાંચસો રૂપિયા, courier.")
+        XCTAssertEqual(Gujarati.moneyNoted(courier), "ખર્ચ નોંધી લીધો, ત્રણ હજાર પાંચસો રૂપિયા, courier.")
 
         let fromRao = MoneyEntry(paise: 1_000_000, isIncome: true, isBusiness: true,
                                  category: .other, note: "Rao", date: now)

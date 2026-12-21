@@ -30,6 +30,22 @@ enum Theme {
     static let trackPast = Color(hex: 0x02082B)
   }
 
+  /// Who said what: solid colours, so each person keeps one colour on every screen.
+  enum Voice {
+    static let mine = Color(hex: 0x2438E8)       // your bubble and card
+    static let mineSoft = Color(hex: 0xE3E8FF)
+    static let theirs = Color(hex: 0x232A4D)
+    static let sheet = Color(hex: 0x1C2348)
+    static let tile = Color(hex: 0x2F3866)
+    static let dash = Color(hex: 0x8F9BD6)
+    static let unread = Color(hex: 0x8F9BD6)
+    static let onPerson = Color(hex: 0x03222A)
+
+    /// Everyone but you, in the order they first spoke.
+    static let people = [Theme.cyan, Color(hex: 0xFFD08A), Color(hex: 0x8FE3B5), Color(hex: 0xF3A6D8)]
+    static func person(_ id: Int) -> Color { people[max(0, id - 1) % people.count] }
+  }
+
   /// Glass panel parts.
   enum Glass {
     static let sheenTop = Color.white.opacity(0.22)
@@ -125,6 +141,11 @@ enum Theme {
     case status       // "Overdue", "Connected"
     case meta
     case chip
+    case page         // a meeting's title
+    case reading      // the sentence to read aloud
+    case promise      // a promise card's text and day
+    case speech       // what someone said, in a bubble
+    case name         // a person's name
 
     var size: CGFloat {
       switch self {
@@ -141,6 +162,11 @@ enum Theme {
       case .label, .status: return 12.5
       case .meta: return 12
       case .chip: return 11.5
+      case .page: return 34
+      case .reading: return 30
+      case .promise: return 20
+      case .speech: return 17
+      case .name: return 15
       }
     }
 
@@ -150,7 +176,11 @@ enum Theme {
         return .semibold
       case .line, .label:
         return .medium
-      case .body, .tab, .meta:
+      case .page, .promise, .name:
+        return .bold
+      case .reading:
+        return .semibold
+      case .body, .tab, .meta, .speech:
         return .regular
       }
     }
@@ -158,7 +188,9 @@ enum Theme {
     /// The Dynamic Type style each role grows with.
     var style: Font.TextStyle {
       switch self {
-      case .display, .title: return .title
+      case .display, .title, .page, .reading: return .title
+      case .promise: return .title3
+      case .speech, .name: return .body
       case .spoken: return .title3
       case .cardTitle: return .headline
       case .rowTitle, .body: return .body
@@ -171,7 +203,7 @@ enum Theme {
     /// Tight tracking on the large lines only (-0.025em and -0.015em).
     var tracking: CGFloat {
       switch self {
-      case .display, .title: return -0.025 * size
+      case .display, .title, .page: return -0.025 * size
       case .spoken: return -0.015 * size
       default: return 0
       }
@@ -182,7 +214,7 @@ enum Theme {
     var lineSpacing: CGFloat {
       switch self {
       case .spoken, .line: return 0.15 * size
-      case .body: return 0.25 * size
+      case .body, .speech, .reading: return 0.25 * size
       default: return 0
       }
     }

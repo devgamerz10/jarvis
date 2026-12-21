@@ -47,15 +47,67 @@ public struct MoneyEntry: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+extension MoneyEntry {
+    /// What he called it: "Chocolate". Entries with no words show their category.
+    public var title: String {
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty { return MoneyWords.capitalized(words) }
+        if category != .other { return category.name }
+        return isIncome ? "Income" : "Expense"
+    }
+}
+
+/// Comparing the words of entries and budgets: "Chocolates" is "chocolate".
+enum MoneyWords {
+    static func keys(_ text: String) -> [String] {
+        MoneyRules.tokens(text).map { token in
+            let word = token.lower
+            return word.count > 3 && word.hasSuffix("s") && !word.hasSuffix("ss") ? String(word.dropLast()) : word
+        }
+    }
+
+    static func key(_ text: String) -> String { keys(text).joined(separator: " ") }
+
+    /// True when every word of `topic` is in `text`: "petrol" covers "petrol for the car".
+    static func covers(_ topic: String, _ text: String) -> Bool {
+        let wanted = keys(topic)
+        return !wanted.isEmpty && Set(wanted).isSubset(of: keys(text))
+    }
+
+    static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
+}
+
+/// A monthly budget: for a word of his own ("Chocolate"), or for a whole category ("Food").
 public struct Budget: Codable, Equatable, Identifiable, Sendable {
     public var category: MoneyCategory
     public var monthlyPaise: Int
+    /// Nil for a category budget, which is all that older files hold.
+    public var word: String?
 
-    public var id: MoneyCategory { category }
+    public var id: String { word.map { "word " + MoneyWords.key($0) } ?? category.rawValue }
+    public var name: String { word ?? category.name }
 
-    public init(category: MoneyCategory, monthlyPaise: Int) {
+    public init(category: MoneyCategory, monthlyPaise: Int, word: String? = nil) {
         self.category = category
         self.monthlyPaise = monthlyPaise
+        self.word = word
+    }
+
+    /// "food" is the Food category; any other words are a budget of their own.
+    public init?(named text: String, monthlyPaise: Int) {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !MoneyWords.key(name).isEmpty else { return nil }
+        if let category = MoneyCategory.expenseCategories.first(where: { $0.rawValue == name.lowercased() }) {
+            self.init(category: category, monthlyPaise: monthlyPaise)
+        } else {
+            self.init(category: .other, monthlyPaise: monthlyPaise, word: MoneyWords.capitalized(name))
+        }
+    }
+
+    public func covers(_ entry: MoneyEntry) -> Bool {
+        guard !entry.isIncome else { return false }
+        if let word { return MoneyWords.covers(word, entry.note) }
+        return entry.category == category
     }
 }
 
@@ -97,13 +149,20 @@ public struct MoneyDraft: Equatable, Sendable {
 
 public enum MoneyCommand: Equatable, Sendable {
     case entry(MoneyDraft)
-    case setBudget(MoneyCategory, Int)
+    case setBudget(Budget)
     case monthTotal
 
     private static let expenseVerbs: Set<String> = ["spent", "paid", "bought", "purchased", "expense"]
+    /// All that may come before "spend" for it to be a misheard "spent" and not a plan.
+    private static let spendLeads: Set<String> = ["i", "we", "just", "today", "yesterday", "hey", "ok", "okay", "jarvis"]
     private static let incomeVerbs: Set<String> = ["received", "earned", "credited"]
     private static let negations: Set<String> = [
         "not", "never", "didn't", "didnt", "haven't", "havent", "hasn't", "hasnt", "won't", "don't",
+    ]
+    /// Words in a budget command that are not what the budget is for.
+    private static let budgetFillers: Set<String> = [
+        "budget", "budgets", "the", "a", "an", "my", "for", "to", "of", "on", "in", "at", "as", "from", "is",
+        "monthly", "month", "per", "each", "every", "this", "please", "hey", "jarvis", "and", "only",
     ]
     private static let setVerbs: Set<String> = ["set", "make", "change", "update", "put"]
 
@@ -111,7 +170,7 @@ public enum MoneyCommand: Equatable, Sendable {
     /// "received 25000 from Mehta", "set food budget to 8000" and
     /// "how much did I spend this month". Nil for anything else.
     public static func parse(_ text: String) -> MoneyCommand? {
-        let tokens = MoneyRules.tokens(text)
+        let tokens = clockAmountRead(MoneyRules.tokens(text))
         let words = tokens.map(\.lower)
         guard !words.isEmpty else { return nil }
         if words.contains("remind") || words.contains("reminder") { return nil }
@@ -122,9 +181,14 @@ public enum MoneyCommand: Equatable, Sendable {
 
         if words.contains("budget") {
             guard let found, words.contains(where: { setVerbs.contains($0) }) else { return nil }
-            let category = MoneyRules.category(for: text)
-            if category == .other, !words.contains("other") { return nil }
-            return .setBudget(category, found.paise)
+            let name = words.indices.filter {
+                !found.range.contains($0) && !setVerbs.contains(words[$0]) && !budgetFillers.contains(words[$0])
+                    && !MoneyRules.rupeeWords.contains(words[$0]) && !MoneyRules.isNumberWord(words[$0])
+            }.map { tokens[$0].raw }
+            guard (1...3).contains(name.count),
+                let budget = Budget(named: name.joined(separator: " "), monthlyPaise: found.paise)
+            else { return nil }
+            return .setBudget(budget)
         }
 
         guard let found, let match = moneyVerb(in: words) else { return nil }
@@ -141,6 +205,25 @@ public enum MoneyCommand: Equatable, Sendable {
         return .entry(draft)
     }
 
+    /// The recogniser writes "spent two ten on chocolate" as "spent 2:10 on chocolate".
+    /// Straight after the verb and before "on", "for" or the end, that is 210 rupees.
+    private static func clockAmountRead(_ tokens: [MoneyRules.Token]) -> [MoneyRules.Token] {
+        var tokens = tokens
+        guard let verb = tokens.firstIndex(where: { ["spent", "spend", "paid"].contains($0.lower) }) else { return tokens }
+        var k = verb + 1
+        if k < tokens.count, MoneyRules.rupeeWords.contains(tokens[k].lower) { k += 1 }
+        guard k < tokens.count else { return tokens }
+        let parts = tokens[k].lower.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, (1...2).contains(parts[0].count), parts[1].count == 2,
+            parts.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } })
+        else { return tokens }
+        let next = k + 1 < tokens.count ? tokens[k + 1].lower : ""
+        guard next.isEmpty || next == "on" || next == "for" || MoneyRules.rupeeWords.contains(next) else { return tokens }
+        let digits = parts.joined()
+        tokens[k] = MoneyRules.Token(raw: digits, lower: digits)
+        return tokens
+    }
+
     /// The first money verb and whether it means money coming in.
     private static func moneyVerb(in words: [String]) -> (index: Int, isIncome: Bool)? {
         for (k, word) in words.enumerated() {
@@ -150,6 +233,9 @@ public enum MoneyCommand: Equatable, Sendable {
             if word == "paid", next == "me" || next == "us" { return (k, true) }
             if incomeVerbs.contains(word) { return (k, true) }
             if expenseVerbs.contains(word) { return (k, false) }
+            if word == "spend", !words.contains("tomorrow"), words[..<k].allSatisfy({ spendLeads.contains($0) }) {
+                return (k, false)
+            }
         }
         return nil
     }
@@ -180,6 +266,12 @@ public struct CategoryTotal: Equatable, Sendable {
     }
 }
 
+public struct TitleTotal: Equatable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    public var paise: Int
+}
+
 public struct MonthSummary: Equatable, Sendable {
     public var start: Date
     public var spentPaise: Int
@@ -188,8 +280,6 @@ public struct MonthSummary: Equatable, Sendable {
     public var byCategory: [CategoryTotal]
     /// Income by category, largest first.
     public var incomeByCategory: [CategoryTotal]
-    public var businessSpentPaise: Int
-    public var personalSpentPaise: Int
     /// The month's entries, newest first.
     public var entries: [MoneyEntry]
 
@@ -197,21 +287,33 @@ public struct MonthSummary: Equatable, Sendable {
 
     public init(
         start: Date, spentPaise: Int, receivedPaise: Int, byCategory: [CategoryTotal],
-        incomeByCategory: [CategoryTotal], businessSpentPaise: Int, personalSpentPaise: Int,
-        entries: [MoneyEntry]
+        incomeByCategory: [CategoryTotal], entries: [MoneyEntry]
     ) {
         self.start = start
         self.spentPaise = spentPaise
         self.receivedPaise = receivedPaise
         self.byCategory = byCategory
         self.incomeByCategory = incomeByCategory
-        self.businessSpentPaise = businessSpentPaise
-        self.personalSpentPaise = personalSpentPaise
         self.entries = entries
     }
 
     public func spent(on category: MoneyCategory) -> Int {
         byCategory.first(where: { $0.category == category })?.paise ?? 0
+    }
+
+    public func spent(on budget: Budget) -> Int {
+        entries.filter { budget.covers($0) }.reduce(0) { $0 + $1.paise }
+    }
+
+    /// Spending by his own words, largest first: every "chocolate" adds up in one line.
+    public var byTitle: [TitleTotal] {
+        var totals: [String: TitleTotal] = [:]
+        // Newest first, so the latest spelling is the one shown.
+        for entry in entries where !entry.isIncome {
+            let key = MoneyWords.key(entry.title)
+            totals[key, default: TitleTotal(id: key, title: entry.title, paise: 0)].paise += entry.paise
+        }
+        return totals.values.sorted { $0.paise != $1.paise ? $0.paise > $1.paise : $0.title < $1.title }
     }
 }
 
@@ -219,13 +321,22 @@ public struct BudgetLine: Equatable, Identifiable, Sendable {
     public var category: MoneyCategory
     public var spentPaise: Int
     public var budgetPaise: Int
+    public var word: String?
 
-    public var id: MoneyCategory { category }
+    public var budget: Budget { Budget(category: category, monthlyPaise: budgetPaise, word: word) }
+    public var id: String { budget.id }
+    public var name: String { budget.name }
     public var status: BudgetStatus { MoneyMath.status(spentPaise: spentPaise, budgetPaise: budgetPaise) }
     public var percent: Int { MoneyMath.percent(spentPaise: spentPaise, budgetPaise: budgetPaise) }
     public var overByPaise: Int { max(0, spentPaise - budgetPaise) }
 
-    public init(category: MoneyCategory, spentPaise: Int, budgetPaise: Int) {
+    public init(budget: Budget, spentPaise: Int) {
+        self.init(
+            category: budget.category, spentPaise: spentPaise, budgetPaise: budget.monthlyPaise, word: budget.word)
+    }
+
+    public init(category: MoneyCategory, spentPaise: Int, budgetPaise: Int, word: String? = nil) {
+        self.word = word
         self.category = category
         self.spentPaise = spentPaise
         self.budgetPaise = budgetPaise
@@ -257,8 +368,6 @@ public enum MoneyMath: Sendable {
             receivedPaise: income.reduce(0) { $0 + $1.paise },
             byCategory: totals(spending),
             incomeByCategory: totals(income),
-            businessSpentPaise: spending.filter(\.isBusiness).reduce(0) { $0 + $1.paise },
-            personalSpentPaise: spending.filter { !$0.isBusiness }.reduce(0) { $0 + $1.paise },
             entries: inMonth)
     }
 
@@ -285,12 +394,13 @@ public enum MoneyMath: Sendable {
     public static func budgetLines(_ summary: MonthSummary, budgets: [Budget]) -> [BudgetLine] {
         budgets
             .filter { $0.monthlyPaise > 0 }
-            .map { BudgetLine(category: $0.category, spentPaise: summary.spent(on: $0.category), budgetPaise: $0.monthlyPaise) }
+            .map { BudgetLine(budget: $0, spentPaise: summary.spent(on: $0)) }
             .sorted { lhs, rhs in
                 let left = Double(lhs.spentPaise) / Double(lhs.budgetPaise)
                 let right = Double(rhs.spentPaise) / Double(rhs.budgetPaise)
                 if left != right { return left > right }
-                return order(lhs.category) < order(rhs.category)
+                if lhs.category != rhs.category { return order(lhs.category) < order(rhs.category) }
+                return lhs.name < rhs.name
             }
     }
 
@@ -333,30 +443,28 @@ public enum MoneyPhrases: Sendable {
         return groups.joined(separator: ",")
     }
 
-    /// "Noted, ₹450 on lunch, personal." / "Noted, ₹25,000 received from Mehta."
+    /// "Noted, ₹450 on lunch." / "Noted, ₹25,000 received from Mehta."
     public static func noted(_ entry: MoneyEntry) -> String {
         let amount = rupees(entry.paise)
         if entry.isIncome {
             return entry.note.isEmpty ? "Noted, \(amount) received." : "Noted, \(amount) received from \(entry.note)."
         }
-        let side = entry.isBusiness ? "business" : "personal"
-        if !entry.note.isEmpty { return "Noted, \(amount) on \(entry.note), \(side)." }
-        if entry.category == .other { return "Noted, \(amount) spent, \(side)." }
-        return "Noted, \(amount) on \(entry.category.name.lowercased()), \(side)."
+        if !entry.note.isEmpty { return "Noted, \(amount) on \(entry.note)." }
+        if entry.category == .other { return "Noted, \(amount) spent." }
+        return "Noted, \(amount) on \(entry.category.name.lowercased())."
     }
 
-    /// "Noted, ₹1,250 at Spencer's, personal." for a scanned bill.
+    /// "Noted, ₹1,250 at Spencer's." for a scanned bill.
     public static func billNoted(_ entry: MoneyEntry, merchant: String?) -> String {
-        let side = entry.isBusiness ? "business" : "personal"
         if let merchant, !merchant.isEmpty {
-            return "Noted, \(rupees(entry.paise)) at \(merchant), \(side)."
+            return "Noted, \(rupees(entry.paise)) at \(merchant)."
         }
         return noted(entry)
     }
 
     /// "Food budget set to ₹8,000 a month."
-    public static func budgetSet(_ category: MoneyCategory, paise: Int) -> String {
-        "\(category.name) budget set to \(rupees(paise)) a month."
+    public static func budgetSet(_ budget: Budget) -> String {
+        "\(budget.name) budget set to \(rupees(budget.monthlyPaise)) a month."
     }
 
     /// "Food budget removed."
@@ -378,9 +486,9 @@ public enum MoneyPhrases: Sendable {
         case .under:
             return nil
         case .near:
-            return "That takes \(line.category.name) to \(line.percent) percent of its budget."
+            return "That takes \(line.name) to \(line.percent) percent of its budget."
         case .over:
-            return "\(line.category.name) is over budget by \(rupees(line.overByPaise))."
+            return "\(line.name) is over budget by \(rupees(line.overByPaise))."
         }
     }
 }

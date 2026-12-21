@@ -21,7 +21,11 @@ struct StatusScreen: View {
   @Environment(\.openURL) private var openURL
   @State private var showProbe = false
   @State private var showFixes = false
+  @State private var teaching = false
+  @State private var forgetting = false
+  @ObservedObject private var ownerVoice = OwnerVoiceStore.shared
   @ObservedObject private var wordFixes = WordFixStore.shared
+  @ObservedObject private var wakeWord = AppRuntime.shared.wakeWord
 
   private static let leadChoices = [5, 10, 15, 30]
 
@@ -46,8 +50,18 @@ struct StatusScreen: View {
     }
     .background(Backdrop(layout: .status))
     .sheet(isPresented: $showFixes) { WordFixesScreen() }
+    .fullScreenCover(isPresented: $teaching) { TeachVoiceScreen() }
+    .alert("Delete your voice?", isPresented: $forgetting) {
+      Button("Delete", role: .destructive) { ownerVoice.forget() }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("New meetings will not know which words are yours. Saved meetings stay as they are.")
+    }
     .sheet(isPresented: $showProbe) {
+      // Its tests use the microphone in their own way.
       ProbeScreen(configureError: nil, metaStart: metaStart)
+        .onAppear { wakeWord.isPaused = true }
+        .onDisappear { wakeWord.isPaused = false }
     }
   }
 
@@ -74,6 +88,11 @@ struct StatusScreen: View {
         first: true)
       SettingRow(title: "Glasses button starts Jarvis", detail: buttonDetail) {
         Toggle("Glasses button starts Jarvis", isOn: Binding(get: { button.isOn }, set: { button.setOn($0) }))
+          .labelsHidden()
+          .tint(Theme.accent)
+      }
+      SettingRow(title: "Say \u{201C}Hey Jarvis\u{201D}", detail: wakeWord.detail) {
+        Toggle("Say Hey Jarvis", isOn: Binding(get: { wakeWord.isOn }, set: { wakeWord.setOn($0) }))
           .labelsHidden()
           .tint(Theme.accent)
       }
@@ -202,6 +221,24 @@ struct StatusScreen: View {
         } else {
           Image(systemName: gujaratiPack.state == .ready ? "checkmark.circle.fill" : "arrow.down.circle")
             .foregroundStyle(Theme.accent)
+        }
+      }
+      SettingRow(title: "Your voice", detail: ownerVoice.detail) {
+        if ownerVoice.isTaught {
+          Menu {
+            Button { teaching = true } label: { Label("Teach again", systemImage: "waveform") }
+            Button(role: .destructive) { forgetting = true } label: { Label("Delete my voice", systemImage: "trash") }
+          } label: {
+            Image(systemName: "ellipsis.circle")
+              .foregroundStyle(Theme.accent)
+              .frame(width: Theme.Size.touch, height: Theme.Size.touch)
+              .contentShape(Rectangle())
+          }
+          .accessibilityLabel("Your voice")
+        } else {
+          Button("Teach") { teaching = true }
+            .buttonStyle(.bordered)
+            .tint(Theme.accent)
         }
       }
       SettingRow(title: "Morning brief at 8:00 AM", detail: "The day's reminders on the Lock Screen") {

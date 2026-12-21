@@ -212,14 +212,13 @@ public enum Knowledge: Sendable {
 
     private static func fact(for entry: MoneyEntry) -> Fact {
         let amount = MoneyPhrases.rupees(entry.paise)
-        let side = entry.isBusiness ? "business" : "personal"
         var text: String
         if entry.isIncome {
             text = entry.note.isEmpty ? "Received \(amount)" : "Received \(amount) from \(entry.note)"
         } else {
             text = entry.note.isEmpty ? "Spent \(amount)" : "Spent \(amount) on \(entry.note)"
         }
-        text += ". Category: \(entry.category.name), \(side)."
+        text += ". Category: \(entry.category.name)."
         return Fact(
             id: "money-\(entry.id.uuidString)", kind: .money, sourceID: entry.id,
             title: entry.isIncome ? "Received" : "Spent", text: text, date: entry.date)
@@ -453,15 +452,24 @@ public enum Knowledge: Sendable {
         let span = period(asked, now: now, calendar: calendar)
         let category = MoneyRules.category(for: question, isIncome: received)
         let wholePeriod = category == .other && !asked.contains("other")
+        // "on chocolate" is that word alone, not all of Food.
+        let named = asked.filter {
+            !stopWords.contains($0) && !totalFiller.contains($0) && MoneyRules.category(for: $0) != .other
+        }
+        let topic: String? = received || named.isEmpty || named.contains(category.rawValue)
+            ? nil : named.joined(separator: " ")
         let counted = entries
             .filter { $0.isIncome == received && $0.date >= span.interval.start && $0.date < span.interval.end }
-            .filter { wholePeriod || $0.category == category }
+            .filter { entry in
+                if let topic { return MoneyWords.covers(topic, entry.note) }
+                return wholePeriod || entry.category == category
+            }
             .sorted { $0.paise > $1.paise }
         let total = counted.reduce(0) { $0 + $1.paise }
 
         let verb = received ? "received" : "spent"
         let link = received ? "from" : "on"
-        let about = wholePeriod ? "" : " \(link) \(category.name.lowercased())"
+        let about = wholePeriod ? "" : " \(link) \(topic ?? category.name.lowercased())"
         let sentence = total == 0
             ? "Nothing \(verb)\(about) \(span.name)."
             : "\(capitalized(span.name)) you \(verb) \(MoneyPhrases.rupees(total))\(about)."

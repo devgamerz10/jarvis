@@ -17,6 +17,7 @@ final class AppRuntime {
   let metaStart = MetaStart()
   let glassesButton = GlassesButton()
   let keeper = BackgroundKeeper()
+  let wakeWord = WakeWord()
   private var prepWatch: Set<AnyCancellable> = []
   let conversation: Conversation
   let island: Island
@@ -72,6 +73,9 @@ final class AppRuntime {
     metaStart.onInvoked = { [weak self] in self?.conversation.start() }
     glassesButton.onPress = { [weak self] in self?.conversation.start() }
     glassesButton.begin()
+    wakeWord.isFree = { [weak self] in self?.sessionIsFree ?? false }
+    wakeWord.onHeard = { [weak self] in self?.conversation.start(cue: .wake) }
+    wakeWord.begin()
 
     // A recap keeps transcribing between conversations: it lends the microphone
     // while Jarvis listens and takes it back afterwards.
@@ -201,7 +205,8 @@ final class AppRuntime {
   /// Nobody is using the audio session: no conversation, no speech, no meeting being
   /// recorded and no keep-alive stream. Only then may its settings be touched.
   private var sessionIsFree: Bool {
-    conversation.phase == .idle && !speaker.isBusy && !recaps.isRecording && !keeper.isRunning
+    conversation.phase == .idle && !speaker.isBusy && !recaps.isRecording && !recaps.isStarting && !keeper.isRunning
+      && !VoiceTeacher.isListening
   }
 
   /// Moves repeating items on, replaces every pending notification at once (with the

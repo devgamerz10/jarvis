@@ -94,6 +94,14 @@ struct Recapper {
       actions: finalActions.isEmpty ? allActions : finalActions)
   }
 
+  /// What each person said they would do. Nil when no model could read the meeting.
+  func promises(in recap: Recap) async -> [RecapPromise]? {
+    guard recap.hasVoices else { return nil }
+    let prompts = Promises.prompts(for: recap)
+    guard let answers = await Brain.shared.answers(to: prompts) else { return nil }
+    return Promises.read(answers, recap: recap, calendar: .current)
+  }
+
   private func finish(points: [String], actions: [String]) -> Result {
     let summary = Array(RecapMerge.dedupe(points).prefix(Self.maxPoints))
     guard !summary.isEmpty else { return .failed }

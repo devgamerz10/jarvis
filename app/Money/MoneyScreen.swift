@@ -1,6 +1,6 @@
-// Money: the month's spent, received and net at the top, the business and
-// personal split, where the money went with a thin bar for each budget, the
-// entries newest first (swipe to delete, tap to edit) and the budgets.
+// Money: the month's spent, received and net at the top, where the money went in
+// his own words, the entries newest first (swipe to delete, tap to edit) and the
+// budgets with a thin bar each.
 // The arrows step through the months; the plus adds an entry by hand.
 
 import JarvisCore
@@ -29,7 +29,7 @@ private enum MoneyBudgetTarget: Identifiable {
   var id: String {
     switch self {
     case .new: return "new"
-    case .budget(let budget): return budget.category.rawValue
+    case .budget(let budget): return budget.id
     }
   }
 }
@@ -107,9 +107,9 @@ struct MoneyScreen: View {
         previousName: monthName(previous.start))
         .bareRow(below: Theme.Space.x16)
 
-      categorySection(summary: summary, lines: lines)
+      titleSection(summary: summary)
       entrySection(summary: summary, now: now)
-      budgetSection()
+      budgetSection(lines: lines)
     }
     .bareList()
   }
@@ -117,14 +117,14 @@ struct MoneyScreen: View {
   // MARK: Sections
 
   @ViewBuilder
-  private func categorySection(summary: MonthSummary, lines: [BudgetLine]) -> some View {
-    let rows = MoneyCategoryFigure.rows(summary: summary, lines: lines)
+  private func titleSection(summary: MonthSummary) -> some View {
+    let rows = summary.byTitle
     if !rows.isEmpty {
       let count = rows.count + 1
       MoneyCardHeader(text: "Where it went")
         .cardRow(.first)
-      ForEach(Array(rows.enumerated()), id: \.element.category) { index, row in
-        MoneyCategoryRow(figure: row)
+      ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+        MoneyTitleRow(total: row)
           .cardRow(CardPart.of(index: index + 1, count: count), below: Theme.Space.x16)
       }
     }
@@ -164,27 +164,23 @@ struct MoneyScreen: View {
   }
 
   @ViewBuilder
-  private func budgetSection() -> some View {
-    let budgets = store.budgets.filter { $0.monthlyPaise > 0 }
-    let free = freeCategories
-    let count = budgets.count + (free.isEmpty ? 1 : 2)
+  private func budgetSection(lines: [BudgetLine]) -> some View {
+    let count = lines.count + 2
     MoneyCardHeader(text: "Budgets")
       .cardRow(.first)
-    ForEach(Array(budgets.enumerated()), id: \.element.category) { index, budget in
-      Button { budgeting = .budget(budget) } label: {
-        MoneyBudgetRow(budget: budget)
+    ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+      Button { budgeting = .budget(line.budget) } label: {
+        MoneyBudgetRow(line: line)
       }
       .buttonStyle(PressStyle())
       .cardRow(CardPart.of(index: index + 1, count: count))
       .accessibilityHint("Opens the budget.")
     }
-    if !free.isEmpty {
-      Button { budgeting = .new } label: {
-        MoneyAddBudgetRow(isFirst: budgets.isEmpty)
-      }
-      .buttonStyle(PressStyle())
-      .cardRow(CardPart.of(index: count - 1, count: count))
+    Button { budgeting = .new } label: {
+      MoneyAddBudgetRow(isFirst: lines.isEmpty)
     }
+    .buttonStyle(PressStyle())
+    .cardRow(CardPart.of(index: count - 1, count: count))
   }
 
   // MARK: Sheets
@@ -217,23 +213,16 @@ struct MoneyScreen: View {
     case .new:
       MoneyBudgetEditor(
         budget: nil,
-        free: freeCategories,
-        onSave: { store.setBudget($0, paise: $1) })
+        onSave: { store.setBudget($0) })
     case .budget(let budget):
       MoneyBudgetEditor(
         budget: budget,
-        free: [],
-        onSave: { store.setBudget($0, paise: $1) },
-        onRemove: { store.removeBudget(budget.category) })
+        onSave: { store.setBudget($0) },
+        onRemove: { store.removeBudget(budget) })
     }
   }
 
   // MARK: Helpers
-
-  /// Spending categories that have no budget yet.
-  private var freeCategories: [MoneyCategory] {
-    MoneyCategory.expenseCategories.filter { store.budget(for: $0) == nil }
-  }
 
   /// Today when the screen shows this month, otherwise midday on the 1st of the month shown.
   private func newEntryDate(now: Date) -> Date {
@@ -262,7 +251,7 @@ struct MoneyScreen: View {
       return (.oops, text)
     }
     if let near = lines.first(where: { $0.status == .near }) {
-      return (.think, "\(near.category.name) is at \(near.percent)% of its budget.")
+      return (.think, "\(near.name) is at \(near.percent)% of its budget.")
     }
     if summary.entries.isEmpty {
       return (.calm, isCurrent ? "Tell me what you spend or receive and it lands here." : "Nothing was recorded that month.")

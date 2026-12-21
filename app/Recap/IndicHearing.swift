@@ -6,6 +6,7 @@
 
 import CryptoKit
 import Foundation
+import JarvisCore
 import SherpaOnnx
 
 final class IndicHearing: @unchecked Sendable {
@@ -101,15 +102,30 @@ final class IndicHearing: @unchecked Sendable {
   /// The passage as Gujarati text; empty when nothing was said or the model is not there.
   /// `samples` are mono, 16 kHz.
   func transcribe(_ samples: [Float]) async -> String {
-    await withCheckedContinuation { (cont: CheckedContinuation<String, Never>) in
+    await hear(samples, start: 0).text
+  }
+
+  /// The passage as text, and when each word was said. `start` is when the passage began,
+  /// in seconds from the start of the meeting.
+  func hear(_ samples: [Float], start: Double) async -> (text: String, words: [HeardWord]) {
+    await withCheckedContinuation { (cont: CheckedContinuation<(text: String, words: [HeardWord]), Never>) in
       queue.async { [self] in
         guard loaded(), let recognizer else {
-          cont.resume(returning: "")
+          cont.resume(returning: (text: "", words: []))
           return
         }
         let padded = Self.quietBefore + samples + Self.quietAfter
-        let text = recognizer.decode(samples: padded, sampleRate: 16_000).text
-        cont.resume(returning: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        let heard = recognizer.decode(samples: padded, sampleRate: 16_000)
+        let text = heard.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var tokens: [String] = []
+        if let list = heard.result.pointee.tokens_arr {
+          tokens = (0..<heard.count).map { index in list[index].map { String(cString: $0) } ?? "" }
+        }
+        let words = HeardWord.words(
+          text: text, tokens: tokens, times: heard.timestamps,
+          offset: start - Double(Self.quietBefore.count) / 16_000,
+          start: start, length: Double(samples.count) / 16_000)
+        cont.resume(returning: (text: text, words: words))
       }
     }
   }

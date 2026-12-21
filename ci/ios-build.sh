@@ -22,6 +22,20 @@ if [ ! -f voicemodel/vits-mimic3-gu_IN-cmu-indic_low/gu_IN-cmu-indic_low.onnx ];
   tar xjf gujarati.tar.bz2 -C voicemodel
   rm gujarati.tar.bz2
 fi
+# Tells voices apart in a meeting (30 MB, 3D-Speaker's CAM++), from the same releases.
+if [ ! -f voicemodel/speaker/campplus.onnx ]; then
+  mkdir -p voicemodel/speaker
+  curl -fL --retry 3 -o voicemodel/speaker/campplus.onnx \
+    https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+fi
+echo "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5  voicemodel/speaker/campplus.onnx" | shasum -a 256 -c -
+# Hears "Hey Jarvis" (7 MB, LiveKit WakeWord, Apache-2.0).
+if [ ! -f voicemodel/wake/hey_jarvis.onnx ]; then
+  mkdir -p voicemodel/wake
+  curl -fL --retry 3 -o voicemodel/wake/hey_jarvis.onnx \
+    https://github.com/livekit/livekit-wakeword/releases/download/v2.2.0/hey_jarvis.onnx
+fi
+echo "8b554c50809888ac14f67fa21acc3bd85e58f5678ee4f2be5d0041f9a2e62843  voicemodel/wake/hey_jarvis.onnx" | shasum -a 256 -c -
 # llama.cpp, pinned: its interface changes often.
 if [ ! -d vendor/build-apple/llama.xcframework ]; then
   mkdir -p vendor
@@ -57,6 +71,9 @@ app=build/Build/Products/Release-iphoneos/Jarvis.app
 test -f "$app/Jarvis" || { echo "App executable is missing"; exit 1; }
 
 test -f "$app/voicemodel/kokoro-en-v0_19/model.onnx" || { echo "Voice model is missing from the app"; exit 1; }
+test -f "$app/voicemodel/speaker/campplus.onnx" || { echo "Speaker model is missing from the app"; exit 1; }
+
+test -f "$app/voicemodel/wake/hey_jarvis.onnx" || { echo "Hey Jarvis model is missing from the app"; exit 1; }
 
 test -f "$app/Frameworks/llama.framework/llama" || { echo "The language model library is missing from the app"; exit 1; }
 

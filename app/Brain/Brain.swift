@@ -141,7 +141,30 @@ final class Brain: NSObject, ObservableObject {
     guard isReady, let path = Self.file?.path, UIApplication.shared.applicationState == .active else { return nil }
     let chunks = Chunker.chunks(of: transcript, maxCharacters: LocalNotes.chunkCharacters)
     guard !chunks.isEmpty else { return nil }
+    return await working { Self.write(chunks, path: path, shouldStop: $0) }
+  }
 
+  /// The model's plain answer to each prompt. Nil when it could not answer them all.
+  func answers(to prompts: [String]) async -> [String]? {
+    guard !prompts.isEmpty, isReady, let path = Self.file?.path,
+      UIApplication.shared.applicationState == .active
+    else { return nil }
+    return await working { shouldStop in
+      guard os_proc_available_memory() > Self.neededMemory, let model = LocalModel(path: path) else { return nil }
+      var answers: [String] = []
+      for prompt in prompts {
+        guard let answer = model.answer(prompt, longest: 200, shouldStop: shouldStop) else { return nil }
+        answers.append(answer)
+      }
+      return answers
+    }
+  }
+
+  /// Runs the model's work with the screen kept on and the speech models out of memory.
+  /// The work is told to stop when Jarvis leaves the screen.
+  private func working<Answer: Sendable>(
+    _ work: @escaping @Sendable (_ shouldStop: () -> Bool) -> Answer?
+  ) async -> Answer? {
     let left = OSAllocatedUnfairLock(initialState: false)
     let watch = NotificationCenter.default.addObserver(
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
@@ -159,7 +182,7 @@ final class Brain: NSObject, ObservableObject {
     }
     return await withCheckedContinuation { cont in
       queue.async {
-        cont.resume(returning: Self.write(chunks, path: path, shouldStop: { left.withLock { $0 } }))
+        cont.resume(returning: work { left.withLock { $0 } })
       }
     }
   }

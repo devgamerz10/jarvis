@@ -15,8 +15,10 @@ final class Conversation: ObservableObject {
   }
 
   /// How Jarvis says it is ready: "Yes?", or a ding and a buzz once the microphone is open.
+  /// `wake` is the ding after "Hey Jarvis": it may have been misheard, so nothing said
+  /// ends in silence.
   enum Cue {
-    case spoken, ding
+    case spoken, ding, wake
   }
 
   @Published private(set) var phase: Phase = .idle
@@ -38,6 +40,7 @@ final class Conversation: ObservableObject {
   private var flowID: UUID?
   private let readyCue = ReadyCue()
   private var cue: Cue = .spoken
+  private var byWakeWord = false
   /// What the English recogniser made of the last sentence, kept in case the
   /// Gujarati reading of it turns out not to be a command.
   private var englishHeard = ""
@@ -100,6 +103,7 @@ final class Conversation: ObservableObject {
     // A brief still speaking would be heard by the microphone as the command.
     speaker.stop()
     self.cue = cue
+    byWakeWord = cue == .wake
     mood = .calm
     onStart?()
     let id = UUID()
@@ -287,7 +291,10 @@ final class Conversation: ObservableObject {
         lastHeard = english
       }
     }
+    // "4 pm for medicine, sorry, 5 pm" means 5 pm.
+    text = SpokenCorrection.settled(text)
     if text.isEmpty {
+      if byWakeWord { return }
       // Review Focus 3: nothing heard means no model call and nothing saved.
       mood = .oops
       await say(Phrases.notCaught, always: true)
@@ -411,7 +418,7 @@ final class Conversation: ObservableObject {
     understander.wakeUp()
     do {
       // Only the first listen of a conversation dings; a follow-up question was just spoken.
-      let ready: (() -> Void)? = cue == .ding ? { [readyCue] in readyCue.play() } : nil
+      let ready: (() -> Void)? = cue != .spoken ? { [readyCue] in readyCue.play() } : nil
       cue = .spoken
       let heard = try await listener.listen(onReady: ready)
       let stopped = Date()

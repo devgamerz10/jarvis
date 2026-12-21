@@ -31,8 +31,8 @@ final class MoneyStore: ObservableObject {
     switch command {
     case .entry(let draft):
       return .money(draft.entry(now: now, calendar: calendar), now: now, calendar: calendar, gujarati: gujarati)
-    case .setBudget(let category, let paise):
-      return .budget(category, paise: paise, gujarati: gujarati)
+    case .setBudget(let budget):
+      return .budget(budget, gujarati: gujarati)
     case .monthTotal:
       return nil
     }
@@ -45,9 +45,9 @@ final class MoneyStore: ObservableObject {
       let entry = draft.entry(now: now, calendar: calendar)
       add(entry)
       return sentence(Confirmation.saved, then: warning(after: entry))
-    case .setBudget(let category, let paise):
-      setBudget(category, paise: paise)
-      return MoneyPhrases.budgetSet(category, paise: paise)
+    case .setBudget(let budget):
+      setBudget(budget)
+      return MoneyPhrases.budgetSet(budget)
     case .monthTotal:
       let month = MoneyMath.month(of: now, entries: entries, calendar: calendar)
       return MoneyPhrases.monthTotal(spentPaise: month.spentPaise, receivedPaise: month.receivedPaise)
@@ -78,21 +78,19 @@ final class MoneyStore: ObservableObject {
 
   // MARK: - Budgets
 
-  func budget(for category: MoneyCategory) -> Budget? {
-    budgets.first { $0.category == category }
+  /// Sets a monthly budget, in place of an earlier one for the same thing.
+  func setBudget(_ budget: Budget) {
+    var next = budgets
+    if let place = next.firstIndex(where: { $0.id == budget.id }) {
+      next[place] = budget
+    } else {
+      next.append(budget)
+    }
+    commitBudgets(next)
   }
 
-  /// Sets a monthly budget; zero or less removes it.
-  func setBudget(_ category: MoneyCategory, paise: Int) {
-    var next = budgets.filter { $0.category != category }
-    if paise > 0 { next.append(Budget(category: category, monthlyPaise: paise)) }
-    next.sort { order($0.category) < order($1.category) }
-    budgets = next
-    budgetFile.save(next)
-  }
-
-  func removeBudget(_ category: MoneyCategory) {
-    setBudget(category, paise: 0)
+  func removeBudget(_ budget: Budget) {
+    commitBudgets(budgets.filter { $0.id != budget.id })
   }
 
   // MARK: - The month on screen
@@ -120,15 +118,12 @@ final class MoneyStore: ObservableObject {
 
   // MARK: - Helpers
 
-  /// The budget sentence to add after an expense, when it is near or over.
+  /// What to say about every budget this expense counts towards, when near or over.
   private func warning(after entry: MoneyEntry) -> String? {
-    guard !entry.isIncome, let budget = budget(for: entry.category) else { return nil }
     let month = MoneyMath.month(of: entry.date, entries: entries, calendar: calendar)
-    let line = BudgetLine(
-      category: entry.category,
-      spentPaise: month.spent(on: entry.category),
-      budgetPaise: budget.monthlyPaise)
-    return MoneyPhrases.budgetWarning(line)
+    let warnings = MoneyMath.budgetLines(month, budgets: budgets.filter { $0.covers(entry) })
+      .compactMap { MoneyPhrases.budgetWarning($0) }
+    return warnings.isEmpty ? nil : warnings.joined(separator: " ")
   }
 
   private func sentence(_ first: String, then second: String?) -> String {
@@ -136,8 +131,9 @@ final class MoneyStore: ObservableObject {
     return first + " " + second
   }
 
-  private func order(_ category: MoneyCategory) -> Int {
-    MoneyCategory.allCases.firstIndex(of: category) ?? 0
+  private func commitBudgets(_ next: [Budget]) {
+    budgets = next
+    budgetFile.save(next)
   }
 
   private func commitEntries(_ next: [MoneyEntry]) {

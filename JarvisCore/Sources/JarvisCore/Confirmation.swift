@@ -6,7 +6,7 @@ public struct Confirmation: Equatable, Sendable {
     public let headline: String
     /// "received from Rao", or the number about to be called.
     public let line: String
-    /// "Business, Yesterday". Empty when there is nothing to add.
+    /// "Yesterday". Empty when there is nothing to add.
     public let extra: String
     /// Spoken: "₹50,000 received from Rao. Right?"
     public let question: String
@@ -30,10 +30,6 @@ public struct Confirmation: Equatable, Sendable {
         }
         var shown: [String] = []
         var spoken: [String] = []
-        if !entry.isIncome {
-            shown.append(entry.isBusiness ? "Business" : "Personal")
-            if entry.isBusiness { spoken.append("business") }
-        }
         if !calendar.isDate(entry.date, inSameDayAs: now) {
             shown.append("Yesterday")
             spoken.append("yesterday")
@@ -45,13 +41,13 @@ public struct Confirmation: Equatable, Sendable {
             headline: amount, line: line, extra: shown.joined(separator: ", "), question: question, yes: "Yes, save")
     }
 
-    public static func budget(_ category: MoneyCategory, paise: Int, gujarati: Bool) -> Confirmation {
-        let amount = MoneyPhrases.rupees(paise)
+    public static func budget(_ budget: Budget, gujarati: Bool) -> Confirmation {
+        let amount = MoneyPhrases.rupees(budget.monthlyPaise)
         return Confirmation(
-            headline: amount, line: "a month for \(category.name.lowercased())", extra: "Budget",
+            headline: amount, line: "a month for \(budget.name.lowercased())", extra: "Budget",
             question: gujarati
-                ? "મહિનાનું બજેટ \(Gujarati.spokenRupees(paise)). બરાબર છે?"
-                : "\(category.name) budget, \(amount) a month. Right?",
+                ? "મહિનાનું બજેટ \(Gujarati.spokenRupees(budget.monthlyPaise)). બરાબર છે?"
+                : "\(budget.name) budget, \(amount) a month. Right?",
             yes: "Yes, save")
     }
 

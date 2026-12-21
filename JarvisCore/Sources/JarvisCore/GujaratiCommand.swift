@@ -26,7 +26,7 @@ extension Gujarati {
     /// `now` is only used for "પરમ દિવસે" and "ત્રણ દિવસ પછી", which English says as a weekday.
     public static func parse(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Command? {
         guard isGujarati(text) else { return nil }
-        let spoken = prepared(text)
+        let spoken = settled(prepared(text))
         guard !spoken.isEmpty else { return nil }
         let clock = Clock(now: now, calendar: calendar)
         // The order matters: "યાદ કરાવજે" wins over the amount or the "ફોન કર" inside it.
@@ -296,6 +296,51 @@ extension Gujarati {
         }
         let rest = words.indices.filter { !used.contains($0) }.map { words[$0] }
         return (moment, rest)
+    }
+
+    private static let sorryWords = keys(["સોરી", "સૉરી"])
+    private static let noWord = key("ના")
+
+    /// "ચાર વાગ્યે ... સોરી પાંચ વાગ્યે": the time or day said after "sorry" (or "ના ના")
+    /// takes the place of the one before it. Unchanged when there is nothing to replace.
+    private static func settled(_ list: [Word]) -> [Word] {
+        guard let mark = list.indices.last(where: { index in
+            sorryWords.contains(list[index].key)
+                || (index > 0 && list[index].key == noWord && list[index - 1].key == noWord)
+        }) else { return list }
+        let isNo = list[mark].key == noWord
+        let before = list[..<(isNo ? mark - 1 : mark)].filter { !sorryWords.contains($0.key) }
+        let after = Array(list[(mark + 1)...])
+        let new = timePieces(after)
+        let newHour = new.contains { $0.moment.hour != nil }
+        let newDay = new.contains { $0.moment.day != nil }
+        let newPart = new.contains { $0.moment.part != nil }
+        let old = timePieces(before).filter {
+            (newHour && $0.moment.hour != nil) || (newDay && $0.moment.day != nil)
+                || (newPart && $0.moment.part != nil)
+        }
+        guard let place = old.first?.range.lowerBound else { return list }
+        let dropped = Set(old.flatMap { Array($0.range) })
+        let moved = Set(new.flatMap { Array($0.range) })
+        var out = Array(before[..<place])
+        out += after.indices.filter { moved.contains($0) }.map { after[$0] }
+        out += before.indices.filter { $0 >= place && !dropped.contains($0) }.map { before[$0] }
+        out += after.indices.filter { !moved.contains($0) }.map { after[$0] }
+        return out
+    }
+
+    /// Each day or time piece of the sentence, with the words it takes up.
+    private static func timePieces(_ words: [Word]) -> [(moment: Moment, range: Range<Int>)] {
+        let keys = words.map(\.key)
+        var found: [(moment: Moment, range: Range<Int>)] = []
+        var index = 0
+        while index < keys.count {
+            var piece = Moment()
+            let end = timePiece(keys, at: index, into: &piece, loose: true)
+            if end > index { found.append((piece, index..<end)) }
+            index = max(end, index + 1)
+        }
+        return found
     }
 
     /// Reads one piece of day or time at `start` into `moment`; returns the index after

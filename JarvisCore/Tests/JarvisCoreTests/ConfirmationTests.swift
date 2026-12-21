@@ -32,8 +32,8 @@ final class ConfirmationTests: XCTestCase {
             paise: 45_000, isIncome: false, isBusiness: true, category: .food, note: "",
             date: now.addingTimeInterval(-86_400))
         let card = Confirmation.money(yesterday, now: now, calendar: calendar, gujarati: false)
-        XCTAssertEqual(card.extra, "Business, Yesterday")
-        XCTAssertEqual(card.question, "₹450 spent on food, business, yesterday. Right?")
+        XCTAssertEqual(card.extra, "Yesterday")
+        XCTAssertEqual(card.question, "₹450 spent on food, yesterday. Right?")
     }
 
     func testGujaratiQuestions() {

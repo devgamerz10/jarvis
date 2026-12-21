@@ -280,7 +280,7 @@ extension Gujarati {
         return paise < 0 ? "માઇનસ " + text : text
     }
 
-    /// The Gujarati for `MoneyPhrases.noted`: "અંગત ખર્ચ નોંધી લીધો, પાંચસો રૂપિયા,
+    /// The Gujarati for `MoneyPhrases.noted`: "ખર્ચ નોંધી લીધો, પાંચસો રૂપિયા,
     /// ખાવા-પીવામાં." / "Rao પાસેથી દસ હજાર રૂપિયા આવ્યા, નોંધી લીધું."
     public static func moneyNoted(_ entry: MoneyEntry) -> String {
         let amount = spokenRupees(entry.paise)
@@ -289,7 +289,7 @@ extension Gujarati {
                 ? "\(amount) આવ્યા, નોંધી લીધું."
                 : "\(entry.note) પાસેથી \(amount) આવ્યા, નોંધી લીધું."
         }
-        var sentence = (entry.isBusiness ? "ધંધાનો ખર્ચ" : "અંગત ખર્ચ") + " નોંધી લીધો, " + amount
+        var sentence = "ખર્ચ નોંધી લીધો, " + amount
         if let category = categoriesSpoken[entry.category] {
             sentence += ", " + category
         } else if !entry.note.isEmpty {
@@ -305,7 +305,7 @@ extension Gujarati {
         if entry.isIncome {
             sentence += entry.note.isEmpty ? "\(amount) આવ્યા" : "\(entry.note) પાસેથી \(amount) આવ્યા"
         } else {
-            sentence += (entry.isBusiness ? "ધંધાનો ખર્ચ " : "અંગત ખર્ચ ") + amount
+            sentence += "ખર્ચ " + amount
             if !entry.note.isEmpty {
                 sentence += ", " + entry.note
             } else if let category = categoriesSpoken[entry.category] {

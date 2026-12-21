@@ -436,7 +436,7 @@ public enum MoneyRules: Sendable {
             "food", "lunch", "dinner", "breakfast", "brunch", "snack", "snacks", "coffee", "tea",
             "chai", "restaurant", "cafe", "café", "swiggy", "zomato", "groceries", "grocery",
             "vegetables", "fruit", "fruits", "pizza", "burger", "meal", "meals", "biryani", "dosa",
-            "sweets", "milk", "juice", "bakery", "drinks", "dining",
+            "sweets", "chocolate", "chocolates", "milk", "juice", "bakery", "drinks", "dining",
         ]),
         (.bills, [
             "bill", "bills", "electricity", "power", "water", "internet", "wifi", "broadband",

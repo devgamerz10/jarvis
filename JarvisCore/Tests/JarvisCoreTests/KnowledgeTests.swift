@@ -120,7 +120,7 @@ final class KnowledgeTests: XCTestCase {
         let actions = facts.filter { $0.kind == .recapAction }
         XCTAssertEqual(actions.map(\.isDone), [false, false, true])
         let money = facts.first { $0.sourceID == flight.id }
-        XCTAssertEqual(money?.text, "Spent ₹3,000 on flight to Surat. Category: Travel, personal.")
+        XCTAssertEqual(money?.text, "Spent ₹3,000 on flight to Surat. Category: Travel.")
     }
 
     func testTranscriptIsCutIntoPassagesThatCanBeFound() {
@@ -202,6 +202,7 @@ final class KnowledgeTests: XCTestCase {
     func testMoneyTotalsByMonthAndCategory() {
         XCTAssertEqual(rule("How much did I spend on travel this month?"), "This month you spent ₹4,200 on travel.")
         XCTAssertEqual(rule("How much did I spend this month?"), "This month you spent ₹5,849.50.")
+        XCTAssertEqual(rule("How much did I spend on lunch this month?"), "This month you spent ₹450.50 on lunch.")
         XCTAssertEqual(rule("How much did I spend on travel last month?"), "Last month you spent ₹800 on travel.")
         XCTAssertEqual(rule("How much did I spend on fuel this month?"), "Nothing spent on fuel this month.")
         XCTAssertEqual(rule("What did I receive this month?"), "This month you received ₹1,25,000.")

@@ -1,6 +1,5 @@
-// The pieces of the Money screen: header, totals card with the business and
-// personal split, category rows with their budget bars, entry rows and
-// budget rows. Bars are hand-drawn; nothing here moves.
+// The pieces of the Money screen: header, totals card, rows of where the money
+// went, entry rows and budget rows with their bars. Bars are hand-drawn; nothing here moves.
 
 import JarvisCore
 import SwiftUI
@@ -62,7 +61,7 @@ private struct MoneyRoundButton: View {
 
 // MARK: - Totals
 
-/// Spent, with the change from last month, then received and net, then the split.
+/// Spent, with the change from last month, then received and net.
 struct MoneyTotalsCard: View {
   let summary: MonthSummary
   let previous: MonthSummary
@@ -102,10 +101,6 @@ struct MoneyTotalsCard: View {
         MoneyFigure(label: "Received", value: MoneyPhrases.rupees(summary.receivedPaise))
         MoneyFigure(label: "Net", value: MoneyPhrases.rupees(summary.netPaise))
       }
-      if summary.spentPaise > 0 {
-        MoneySplitBar(businessPaise: summary.businessSpentPaise, personalPaise: summary.personalSpentPaise)
-          .padding(.top, Theme.Space.x18)
-      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.vertical, Theme.Space.x18)
@@ -136,55 +131,6 @@ private struct MoneyFigure: View {
   }
 }
 
-/// One thin bar split between business and personal spending, named in words below.
-private struct MoneySplitBar: View {
-  let businessPaise: Int
-  let personalPaise: Int
-
-  private var businessShare: CGFloat {
-    let total = businessPaise + personalPaise
-    guard total > 0 else { return 0 }
-    return CGFloat(businessPaise) / CGFloat(total)
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Theme.Space.x8) {
-      GeometryReader { geo in
-        ZStack(alignment: .leading) {
-          Capsule(style: .continuous).fill(Theme.Glass.track)
-          Capsule(style: .continuous)
-            .fill(Theme.accent)
-            .frame(width: geo.size.width * businessShare)
-        }
-      }
-      .frame(height: Theme.Size.trackBar)
-      .accessibilityHidden(true)
-      HStack(spacing: Theme.Space.x8) {
-        MoneyLegend(color: Theme.accent, text: "Business \(MoneyPhrases.rupees(businessPaise))")
-        Spacer(minLength: Theme.Space.x8)
-        MoneyLegend(color: Theme.Glass.track, text: "Personal \(MoneyPhrases.rupees(personalPaise))")
-      }
-    }
-  }
-}
-
-private struct MoneyLegend: View {
-  let color: Color
-  let text: String
-
-  var body: some View {
-    HStack(spacing: Theme.Space.x6) {
-      Circle()
-        .fill(color)
-        .frame(width: Theme.Size.itemDot, height: Theme.Size.itemDot)
-        .accessibilityHidden(true)
-      Text(verbatim: text)
-        .textRole(.meta)
-        .foregroundStyle(Theme.soft)
-    }
-  }
-}
-
 // MARK: - Card parts
 
 /// The small heading at the top of a card made of list rows.
@@ -203,55 +149,21 @@ struct MoneyCardHeader: View {
   }
 }
 
-/// One category's spending this month, and its budget if it has one.
-struct MoneyCategoryFigure {
-  let category: MoneyCategory
-  let spentPaise: Int
-  let line: BudgetLine?
-
-  /// Spending categories largest first, then budgeted categories with nothing spent yet.
-  static func rows(summary: MonthSummary, lines: [BudgetLine]) -> [MoneyCategoryFigure] {
-    var rows = summary.byCategory.map { total in
-      MoneyCategoryFigure(
-        category: total.category,
-        spentPaise: total.paise,
-        line: lines.first(where: { $0.category == total.category }))
-    }
-    let shown = Set(rows.map(\.category))
-    for line in lines where !shown.contains(line.category) {
-      rows.append(MoneyCategoryFigure(category: line.category, spentPaise: 0, line: line))
-    }
-    return rows
-  }
-}
-
-/// Name and amount; with a budget, a thin bar and its state in words.
-struct MoneyCategoryRow: View {
-  let figure: MoneyCategoryFigure
-
-  private var amount: String {
-    let spent = MoneyPhrases.rupees(figure.spentPaise)
-    guard let line = figure.line else { return spent }
-    return "\(spent) of \(MoneyPhrases.rupees(line.budgetPaise))"
-  }
+/// What the money went on, in his words, and how much this month.
+struct MoneyTitleRow: View {
+  let total: TitleTotal
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Theme.Space.x8) {
-      HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x8) {
-        Text(verbatim: figure.category.name)
-          .textRole(.rowTitle)
-          .foregroundStyle(Theme.text)
-        Spacer(minLength: Theme.Space.x8)
-        Text(verbatim: amount)
-          .textRole(.time)
-          .foregroundStyle(Theme.soft)
-          .lineLimit(1)
-          .minimumScaleFactor(0.8)
-      }
-      if let line = figure.line {
-        MoneyBudgetBar(line: line)
-        MoneyBudgetState(line: line)
-      }
+    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x8) {
+      Text(verbatim: total.title)
+        .textRole(.rowTitle)
+        .foregroundStyle(Theme.text)
+        .lineLimit(2)
+      Spacer(minLength: Theme.Space.x8)
+      Text(verbatim: MoneyPhrases.rupees(total.paise))
+        .textRole(.time)
+        .foregroundStyle(Theme.soft)
+        .fixedSize()
     }
     .padding(.vertical, Theme.Space.x13)
     .padding(.horizontal, Theme.Space.x18)
@@ -304,21 +216,16 @@ private struct MoneyBudgetState: View {
 
 // MARK: - Entries
 
-/// One entry: what it was, its category, side and day, and the amount.
+/// One entry: what it was in his words, its category and day, and the amount.
 struct MoneyEntryRow: View {
   let entry: MoneyEntry
   let now: Date
 
-  private var title: String {
-    entry.note.isEmpty ? entry.category.name : Format.capitalized(entry.note)
-  }
-
   private var detail: String {
     var parts: [String] = []
-    if !entry.note.isEmpty { parts.append(entry.category.name) }
-    if entry.isIncome { parts.append(parts.isEmpty ? "Income" : "income") }
-    let side = entry.isBusiness ? "business" : "personal"
-    parts.append(parts.isEmpty ? Format.capitalized(side) : side)
+    if entry.isIncome { parts.append("Income") }
+    // "Food" under "Chocolate"; nothing when unknown or already the title.
+    if entry.category != .other, entry.category.name != entry.title { parts.append(entry.category.name) }
     parts.append(Format.day(entry.date, now: now))
     return parts.joined(separator: ", ")
   }
@@ -331,7 +238,7 @@ struct MoneyEntryRow: View {
   var body: some View {
     HStack(alignment: .center, spacing: Theme.Space.x12) {
       VStack(alignment: .leading, spacing: Theme.Space.x4) {
-        Text(verbatim: title)
+        Text(verbatim: entry.title)
           .textRole(.rowTitle)
           .foregroundStyle(Theme.text)
           .lineLimit(2)
@@ -355,26 +262,31 @@ struct MoneyEntryRow: View {
 
 // MARK: - Budgets
 
-/// A budget: category, amount a month, and a chevron to open it.
+/// A budget: its name, spent of the monthly amount, the bar and what is left.
 struct MoneyBudgetRow: View {
-  let budget: Budget
+  let line: BudgetLine
 
   var body: some View {
-    HStack(spacing: Theme.Space.x12) {
-      Text(verbatim: budget.category.name)
-        .textRole(.rowTitle)
-        .foregroundStyle(Theme.text)
-      Spacer(minLength: Theme.Space.x8)
-      Text(verbatim: "\(MoneyPhrases.rupees(budget.monthlyPaise)) a month")
-        .textRole(.time)
-        .foregroundStyle(Theme.soft)
-      Image(systemName: "chevron.right")
-        .font(.system(size: Theme.Size.controlIcon - Theme.Space.x4, weight: .semibold))
-        .foregroundStyle(Theme.muted)
-        .accessibilityHidden(true)
+    VStack(alignment: .leading, spacing: Theme.Space.x8) {
+      HStack(spacing: Theme.Space.x12) {
+        Text(verbatim: line.name)
+          .textRole(.rowTitle)
+          .foregroundStyle(Theme.text)
+        Spacer(minLength: Theme.Space.x8)
+        Text(verbatim: "\(MoneyPhrases.rupees(line.spentPaise)) of \(MoneyPhrases.rupees(line.budgetPaise))")
+          .textRole(.time)
+          .foregroundStyle(Theme.soft)
+          .lineLimit(1)
+          .minimumScaleFactor(0.8)
+        Image(systemName: "chevron.right")
+          .font(.system(size: Theme.Size.controlIcon - Theme.Space.x4, weight: .semibold))
+          .foregroundStyle(Theme.muted)
+          .accessibilityHidden(true)
+      }
+      MoneyBudgetBar(line: line)
+      MoneyBudgetState(line: line)
     }
-    .frame(minHeight: Theme.Size.touch)
-    .padding(.vertical, Theme.Space.x4)
+    .padding(.vertical, Theme.Space.x13)
     .padding(.horizontal, Theme.Space.x18)
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)

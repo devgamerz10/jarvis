@@ -152,6 +152,27 @@ final class MoneyTests: XCTestCase {
             .entry(MoneyDraft(paise: 45_000, isIncome: false, isBusiness: false, category: .food, note: "lunch")))
     }
 
+    func testSpentHeardAsSpendOrAsAClockTime() {
+        let chocolate = MoneyCommand.entry(MoneyDraft(
+            paise: 21_000, isIncome: false, isBusiness: false, category: .food, note: "chocolate"))
+        for heard in [
+            "spent 210 on chocolate", "Spend 210 on chocolate", "I spend 210 rupees on chocolate",
+            "spent 2:10 on chocolate", "Spend 2:10 on chocolate.", "spent \u{20B9}2:10 on chocolate",
+        ] {
+            XCTAssertEqual(MoneyCommand.parse(heard), chocolate, heard)
+        }
+        XCTAssertEqual(draft("spent 12:50 on dinner")?.paise, 125_000)
+    }
+
+    func testPlansAndRealTimesAreNotSpending() {
+        XCTAssertNil(MoneyCommand.parse("I want to spend 500 on gifts"))
+        XCTAssertNil(MoneyCommand.parse("spend 500 on gifts tomorrow"))
+        XCTAssertNil(MoneyCommand.parse("don't spend 500 on gifts"))
+        XCTAssertNil(MoneyCommand.parse("spend 3 hours on the report"))
+        XCTAssertNil(MoneyCommand.parse("spent 2:10 to 3:30 on calls"))
+        XCTAssertNil(MoneyCommand.parse("spent the morning on calls at 2:10"))
+    }
+
     func testPaidForPetrolBusiness() {
         XCTAssertEqual(
             MoneyCommand.parse("Paid 1200 for petrol business"),
@@ -217,9 +238,9 @@ final class MoneyTests: XCTestCase {
     }
 
     func testSetBudget() {
-        XCTAssertEqual(MoneyCommand.parse("set food budget to 8000"), .setBudget(.food, 800_000))
-        XCTAssertEqual(MoneyCommand.parse("Set the budget for travel to 12,000 a month"), .setBudget(.travel, 1_200_000))
-        XCTAssertEqual(MoneyCommand.parse("change software budget to 15k"), .setBudget(.software, 1_500_000))
+        XCTAssertEqual(MoneyCommand.parse("set food budget to 8000"), .setBudget(Budget(category: .food, monthlyPaise: 800_000)))
+        XCTAssertEqual(MoneyCommand.parse("Set the budget for travel to 12,000 a month"), .setBudget(Budget(category: .travel, monthlyPaise: 1_200_000)))
+        XCTAssertEqual(MoneyCommand.parse("change software budget to 15k"), .setBudget(Budget(category: .software, monthlyPaise: 1_500_000)))
     }
 
     func testMonthTotal() {
@@ -267,27 +288,27 @@ final class MoneyTests: XCTestCase {
 
     func testNotedSentences() {
         let lunch = MoneyEntry(paise: 45_000, isIncome: false, isBusiness: false, category: .food, note: "lunch", date: now)
-        XCTAssertEqual(MoneyPhrases.noted(lunch), "Noted, ₹450 on lunch, personal.")
+        XCTAssertEqual(MoneyPhrases.noted(lunch), "Noted, ₹450 on lunch.")
         let petrol = MoneyEntry(paise: 120_000, isIncome: false, isBusiness: true, category: .fuel, note: "petrol", date: now)
-        XCTAssertEqual(MoneyPhrases.noted(petrol), "Noted, ₹1,200 on petrol, business.")
+        XCTAssertEqual(MoneyPhrases.noted(petrol), "Noted, ₹1,200 on petrol.")
         let mehta = MoneyEntry(paise: 2_500_000, isIncome: true, isBusiness: false, category: .other, note: "Mehta", date: now)
         XCTAssertEqual(MoneyPhrases.noted(mehta), "Noted, ₹25,000 received from Mehta.")
         let salary = MoneyEntry(paise: 4_000_000, isIncome: true, isBusiness: false, category: .salary, note: "", date: now)
         XCTAssertEqual(MoneyPhrases.noted(salary), "Noted, ₹40,000 received.")
         let food = MoneyEntry(paise: 45_000, isIncome: false, isBusiness: false, category: .food, note: "", date: now)
-        XCTAssertEqual(MoneyPhrases.noted(food), "Noted, ₹450 on food, personal.")
+        XCTAssertEqual(MoneyPhrases.noted(food), "Noted, ₹450 on food.")
         let other = MoneyEntry(paise: 45_000, isIncome: false, isBusiness: false, category: .other, note: "", date: now)
-        XCTAssertEqual(MoneyPhrases.noted(other), "Noted, ₹450 spent, personal.")
+        XCTAssertEqual(MoneyPhrases.noted(other), "Noted, ₹450 spent.")
     }
 
     func testBillSentence() {
         let bill = MoneyEntry(paise: 125_000, isIncome: false, isBusiness: false, category: .food, note: "Spencer's", date: now)
-        XCTAssertEqual(MoneyPhrases.billNoted(bill, merchant: "Spencer's"), "Noted, ₹1,250 at Spencer's, personal.")
-        XCTAssertEqual(MoneyPhrases.billNoted(bill, merchant: nil), "Noted, ₹1,250 on Spencer's, personal.")
+        XCTAssertEqual(MoneyPhrases.billNoted(bill, merchant: "Spencer's"), "Noted, ₹1,250 at Spencer's.")
+        XCTAssertEqual(MoneyPhrases.billNoted(bill, merchant: nil), "Noted, ₹1,250 on Spencer's.")
     }
 
     func testBudgetAndTotalSentences() {
-        XCTAssertEqual(MoneyPhrases.budgetSet(.food, paise: 800_000), "Food budget set to ₹8,000 a month.")
+        XCTAssertEqual(MoneyPhrases.budgetSet(Budget(category: .food, monthlyPaise: 800_000)), "Food budget set to ₹8,000 a month.")
         XCTAssertEqual(MoneyPhrases.budgetRemoved(.food), "Food budget removed.")
         XCTAssertEqual(
             MoneyPhrases.monthTotal(spentPaise: 1_240_000, receivedPaise: 4_000_000),
@@ -341,8 +362,6 @@ final class MoneyTests: XCTestCase {
             CategoryTotal(category: .food, paise: 75_000),
         ])
         XCTAssertEqual(month.incomeByCategory, [CategoryTotal(category: .consulting, paise: 2_500_000)])
-        XCTAssertEqual(month.businessSpentPaise, 120_000)
-        XCTAssertEqual(month.personalSpentPaise, 75_000)
         XCTAssertEqual(month.entries.map(\.note), ["tea", "petrol", "lunch", "Mehta"])
         XCTAssertEqual(month.spent(on: .food), 75_000)
         XCTAssertEqual(month.spent(on: .rent), 0)
@@ -366,6 +385,32 @@ final class MoneyTests: XCTestCase {
         XCTAssertEqual(lines.map(\.category), [.food, .travel])
         XCTAssertEqual(lines.first?.status, .near)
         XCTAssertEqual(lines.first?.percent, 85)
+    }
+
+    func testBudgetsForHisOwnWords() {
+        let chocolate = Budget(category: .other, monthlyPaise: 50_000, word: "Chocolate")
+        XCTAssertEqual(MoneyCommand.parse("set chocolate budget to 500"), .setBudget(chocolate))
+        XCTAssertEqual(
+            MoneyCommand.parse("Set a budget of 500 rupees for chocolate every month"), .setBudget(chocolate))
+        XCTAssertEqual(Budget(named: " food ", monthlyPaise: 1), Budget(category: .food, monthlyPaise: 1))
+        XCTAssertNil(Budget(named: "  ", monthlyPaise: 1))
+
+        let entries = [
+            MoneyEntry(paise: 6_000, isIncome: false, isBusiness: false, category: .food, note: "chocolate", date: now),
+            MoneyEntry(paise: 4_000, isIncome: false, isBusiness: false, category: .food, note: "Chocolates", date: now),
+            MoneyEntry(paise: 45_000, isIncome: false, isBusiness: false, category: .food, note: "lunch", date: now),
+        ]
+        let month = MoneyMath.month(of: now, entries: entries, calendar: kolkata)
+        XCTAssertEqual(month.byTitle.map(\.paise), [45_000, 10_000])
+        XCTAssertEqual(month.byTitle.first?.title, "Lunch")
+        XCTAssertEqual(month.spent(on: chocolate), 10_000)
+        XCTAssertEqual(month.spent(on: Budget(category: .food, monthlyPaise: 1)), 55_000)
+    }
+
+    func testOldBudgetFilesStillLoad() throws {
+        let old = Data(#"[{"category":"food","monthlyPaise":800000}]"#.utf8)
+        XCTAssertEqual(
+            try JSONDecoder().decode([Budget].self, from: old), [Budget(category: .food, monthlyPaise: 800_000)])
     }
 
     func testMonthStepping() {

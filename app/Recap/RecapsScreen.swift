@@ -115,6 +115,8 @@ private struct RecorderPanel: View {
   let onResult: (String) -> Void
 
   @State private var problem: String?
+  @State private var teaching = false
+  @ObservedObject private var ownerVoice = OwnerVoiceStore.shared
   @FocusState private var titleFocused: Bool
 
   var body: some View {
@@ -135,6 +137,8 @@ private struct RecorderPanel: View {
     .padding(.vertical, Theme.Space.x18)
     .padding(.horizontal, Theme.Space.x18)
     .glassPanel()
+    // Not on the button: that one goes away as soon as the voice is known.
+    .fullScreenCover(isPresented: $teaching) { TeachVoiceScreen() }
   }
 
   private var idle: some View {
@@ -179,6 +183,10 @@ private struct RecorderPanel: View {
         Label(problem, systemImage: "exclamationmark.circle")
           .textRole(.label)
           .foregroundStyle(Theme.warning)
+      }
+      if store.language == .gujarati, !ownerVoice.isTaught {
+        RecapButton(title: "Teach me your voice first", icon: "waveform") { teaching = true }
+          .accessibilityHint("Twenty seconds, once. Meetings then show which words are yours.")
       }
       RecapButton(title: "Start recording", icon: "record.circle", prominent: true) {
         titleFocused = false

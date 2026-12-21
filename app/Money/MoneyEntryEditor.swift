@@ -1,5 +1,5 @@
-// Add or edit one money entry by hand: amount, expense or income, category,
-// business or personal, note and date. Opens as a sheet from Money.
+// Add or edit one money entry by hand: amount, expense or income, what it was
+// for in his own words, and date. Opens as a sheet from Money.
 
 import JarvisCore
 import SwiftUI
@@ -12,10 +12,12 @@ struct MoneyEntryEditor: View {
   private let notice: String?
 
   private let id: UUID
+  /// As it came in. The category is never asked for; it only feeds category budgets.
+  private let original: MoneyEntry?
+  private let startNote: String
+  private let startCategory: MoneyCategory
   @State private var amountText: String
   @State private var isIncome: Bool
-  @State private var category: MoneyCategory
-  @State private var isBusiness: Bool
   @State private var note: String
   @State private var date: Date
   @State private var askDelete = false
@@ -37,8 +39,9 @@ struct MoneyEntryEditor: View {
     id = entry?.id ?? UUID()
     _amountText = State(initialValue: entry.map { Self.typed($0.paise) } ?? prefill?.paise.map(Self.typed) ?? "")
     _isIncome = State(initialValue: entry?.isIncome ?? false)
-    _category = State(initialValue: entry?.category ?? prefill?.category ?? .food)
-    _isBusiness = State(initialValue: entry?.isBusiness ?? false)
+    original = entry
+    startNote = entry?.note ?? prefill?.note ?? ""
+    startCategory = entry?.category ?? prefill?.category ?? .other
     _note = State(initialValue: entry?.note ?? prefill?.note ?? "")
     _date = State(initialValue: entry?.date ?? prefill?.date ?? now)
   }
@@ -52,10 +55,6 @@ struct MoneyEntryEditor: View {
   }
 
   private var paise: Int? { MoneyRules.typedAmount(amountText) }
-
-  private var categories: [MoneyCategory] {
-    isIncome ? MoneyCategory.incomeCategories : MoneyCategory.expenseCategories
-  }
 
   var body: some View {
     NavigationStack {
@@ -82,13 +81,7 @@ struct MoneyEntryEditor: View {
           if let notice { Text(notice) }
         }
         Section {
-          Picker("Category", selection: $category) {
-            ForEach(categories) { option in
-              Text(verbatim: option.name).tag(option)
-            }
-          }
-          Toggle("Business", isOn: $isBusiness)
-          TextField("Note", text: $note)
+          TextField(isIncome ? "From whom" : "What for, such as chocolate", text: $note)
           DatePicker("Date", selection: $date, displayedComponents: .date)
         }
         if onDelete != nil {
@@ -102,13 +95,6 @@ struct MoneyEntryEditor: View {
       .background(Theme.ground)
       .navigationTitle(isNew ? "New entry" : "Entry")
       .navigationBarTitleDisplayMode(.inline)
-      .onChange(of: isIncome) { _, income in
-        let allowed = income ? MoneyCategory.incomeCategories : MoneyCategory.expenseCategories
-        if !allowed.contains(category) {
-          category = income ? .consulting : .food
-        }
-        if isNew { isBusiness = income && category == .consulting }
-      }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { dismiss() }
@@ -142,59 +128,66 @@ struct MoneyEntryEditor: View {
 
   private func save() {
     guard let paise = paise else { return }
+    let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+    let unchanged = words == startNote && isIncome == (original?.isIncome ?? false)
     onSave(MoneyEntry(
       id: id,
       paise: paise,
       isIncome: isIncome,
-      isBusiness: isBusiness,
-      category: category,
-      note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+      isBusiness: original?.isBusiness ?? false,
+      category: unchanged ? startCategory : MoneyRules.category(for: words, isIncome: isIncome),
+      note: words,
       date: date))
     dismiss()
   }
 }
 
-/// Set or change the monthly budget of one spending category.
+/// Set or change a monthly budget for a word of his own, or a category such as Food.
 struct MoneyBudgetEditor: View {
   let isNew: Bool
-  let choices: [MoneyCategory]
-  let onSave: (MoneyCategory, Int) -> Void
+  let onSave: (Budget) -> Void
   let onRemove: (() -> Void)?
 
-  @State private var category: MoneyCategory
+  private let existing: Budget?
+  @State private var name: String
   @State private var amountText: String
   @FocusState private var amountFocused: Bool
   @Environment(\.dismiss) private var dismiss
 
-  /// `budget` nil picks from `free`, the spending categories with no budget yet.
+  /// `budget` nil asks what the new budget is for.
   init(
     budget: Budget?,
-    free: [MoneyCategory],
-    onSave: @escaping (MoneyCategory, Int) -> Void,
+    onSave: @escaping (Budget) -> Void,
     onRemove: (() -> Void)? = nil
   ) {
     isNew = budget == nil
-    choices = budget.map { [$0.category] } ?? free
+    existing = budget
     self.onSave = onSave
     self.onRemove = onRemove
-    _category = State(initialValue: budget?.category ?? free.first ?? .food)
+    _name = State(initialValue: budget?.name ?? "")
     _amountText = State(initialValue: budget.map { String($0.monthlyPaise / 100) } ?? "")
   }
 
   private var paise: Int? { MoneyRules.typedAmount(amountText) }
+
+  /// The budget as typed; nil until there is a name and an amount.
+  private var edited: Budget? {
+    guard let paise else { return nil }
+    if var budget = existing {
+      budget.monthlyPaise = paise
+      return budget
+    }
+    return Budget(named: name, monthlyPaise: paise)
+  }
 
   var body: some View {
     NavigationStack {
       Form {
         Section {
           if isNew {
-            Picker("Category", selection: $category) {
-              ForEach(choices) { option in
-                Text(verbatim: option.name).tag(option)
-              }
-            }
+            TextField("What for, such as chocolate", text: $name)
           } else {
-            LabeledContent("Category", value: category.name)
+            LabeledContent("For", value: name)
           }
           HStack(spacing: Theme.Space.x6) {
             Text(verbatim: "₹")
@@ -207,7 +200,7 @@ struct MoneyBudgetEditor: View {
               .accessibilityLabel("Monthly budget in rupees")
           }
         } footer: {
-          Text("Jarvis tells you when a category reaches 80 percent of its budget, and again when it goes over.")
+          Text("Counts every expense with these words in it. Jarvis tells you when it reaches 80 percent, and again when it goes over.")
         }
         if let onRemove {
           Section {
@@ -221,7 +214,7 @@ struct MoneyBudgetEditor: View {
       .scrollContentBackground(.hidden)
       .scrollDismissesKeyboard(.interactively)
       .background(Theme.ground)
-      .navigationTitle(isNew ? "New budget" : "\(category.name) budget")
+      .navigationTitle(isNew ? "New budget" : "\(name) budget")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -229,11 +222,11 @@ struct MoneyBudgetEditor: View {
         }
         ToolbarItem(placement: .confirmationAction) {
           Button("Save") {
-            guard let paise = paise else { return }
-            onSave(category, paise)
+            guard let budget = edited else { return }
+            onSave(budget)
             dismiss()
           }
-          .disabled(paise == nil || choices.isEmpty)
+          .disabled(edited == nil)
         }
         ToolbarItemGroup(placement: .keyboard) {
           Spacer()

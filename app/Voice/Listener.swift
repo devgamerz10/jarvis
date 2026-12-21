@@ -26,6 +26,7 @@ enum VoiceSession {
   /// `preferGlasses` is false when the glasses have just dropped: asking for them again
   /// sends the microphone straight back to the device that went away.
   static func open(preferGlasses: Bool = true) throws -> (name: String, isBluetooth: Bool) {
+    WakeMicrophone.shared.giveWay()
     let session = AVAudioSession.sharedInstance()
     // .defaultToSpeaker: without glasses, replies come from the loudspeaker, not the earpiece.
     do {
@@ -48,12 +49,14 @@ enum VoiceSession {
 
   /// For speaking with the microphone shut (the brief buttons).
   static func openForSpeech() {
+    WakeMicrophone.shared.giveWay()
     let session = AVAudioSession.sharedInstance()
     try? session.setCategory(.playback, mode: .spokenAudio, options: [])
     try? session.setActive(true)
   }
 
   static func close() {
+    WakeMicrophone.shared.giveWay()
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
@@ -92,7 +95,10 @@ final class Listener: ObservableObject {
   /// (not activated) because Bluetooth inputs are only listed under play-and-record.
   func refreshRoute() {
     let session = AVAudioSession.sharedInstance()
-    try? session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+    // "Hey Jarvis" already has these settings; setting them again would interrupt it.
+    if !WakeMicrophone.shared.isOpen {
+      try? session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+    }
     if let glasses = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
       inputName = glasses.portName
       isBluetooth = true

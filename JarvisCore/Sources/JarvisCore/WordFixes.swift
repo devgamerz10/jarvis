@@ -141,6 +141,12 @@ extension Recap {
         recap.transcript = WordFixes.apply(fixes, to: transcript)
         recap.summary = summary.map { WordFixes.apply(fixes, to: $0) }
         recap.actions = actions.map { WordFixes.apply(fixes, to: $0) }
+        for index in recap.lines.indices {
+            recap.lines[index].text = WordFixes.apply(fixes, to: recap.lines[index].text)
+        }
+        for index in recap.promises.indices {
+            recap.promises[index].text = WordFixes.apply(fixes, to: recap.promises[index].text)
+        }
         return recap
     }
 }

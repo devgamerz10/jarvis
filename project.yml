@@ -16,6 +16,10 @@ packages:
   SherpaOnnx:
     url: https://github.com/k2-fsa/sherpa-onnx
     exactVersion: 1.13.8
+  # The engine sherpa-onnx runs on, in the version it asks for; "Hey Jarvis" uses it directly.
+  OnnxRuntime:
+    url: https://github.com/csukuangfj/onnxruntime-libs
+    exactVersion: 1.28.2
 targets:
   Jarvis:
     type: application
@@ -34,6 +38,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.devgamerz.jarvis
         OTHER_LDFLAGS: "$(inherited) -lc++"
         INFOPLIST_FILE: app/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: app/Wake/Jarvis-Bridging-Header.h
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: "1"
@@ -50,6 +55,8 @@ targets:
         product: JarvisCore
       - package: SherpaOnnx
         product: sherpa-onnx
+      - package: OnnxRuntime
+        product: onnxruntime-ios
       # llama.cpp's own iPhone build, downloaded by ci/ios-build.sh; runs the language model.
       - framework: vendor/build-apple/llama.xcframework
         embed: true

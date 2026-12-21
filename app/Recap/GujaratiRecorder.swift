@@ -7,6 +7,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import JarvisCore
 
 enum GujaratiListeningError: Error {
   /// Gujarati listening cannot run on this iPhone.
@@ -32,6 +33,10 @@ final class GujaratiRecorder: ObservableObject {
   /// False while something else still needs the audio session, so stopping leaves it open.
   var mayCloseSession: @MainActor () -> Bool = { true }
 
+  /// Every word with its time and every voice with its place, for telling the speakers
+  /// apart when the meeting ends. Numbers and text only, never sound.
+  private var words: [HeardWord] = []
+  private var windows: [VoiceWindow] = []
   private let hearing = IndicHearing.shared
   private var current: GujaratiRun?
   private var loop: Task<Void, Never>?
@@ -70,12 +75,16 @@ final class GujaratiRecorder: ObservableObject {
     }
 
     transcript = ""
+    words = []
+    windows = []
+    VoiceEngine.shared.beginMeeting()
     elapsed = 0
     stopRequested = false
     held = false
     reopenOnGlasses = true
     isWaitingForMicrophone = false
     began = Date()
+    run.openedAt = 0
     reading = nil
     current = run
     isRecording = true
@@ -96,6 +105,19 @@ final class GujaratiRecorder: ObservableObject {
     isWaitingForMicrophone = false
     if mayCloseSession() { VoiceSession.close() }
     return transcript
+  }
+
+  /// Who said what in the meeting that just stopped. The voices are forgotten after this.
+  func separated() async -> RecapVoices? {
+    let words = self.words
+    let windows = self.windows
+    let me = OwnerVoiceStore.shared.match(glasses: isBluetooth)
+    self.words = []
+    self.windows = []
+    VoiceEngine.shared.release()
+    return await Task.detached(priority: .userInitiated) {
+      RecapVoices.make(windows: windows, words: words, me: me)
+    }.value
   }
 
   /// Lets go of the microphone for a moment (for example while Jarvis listens for a
@@ -132,6 +154,7 @@ final class GujaratiRecorder: ObservableObject {
           inputName = route.name
           isBluetooth = route.isBluetooth
           isWaitingForMicrophone = false
+          fresh.openedAt = Date().timeIntervalSince(began)
           current = fresh
         } catch {
           fresh.stopAudio()
@@ -141,7 +164,7 @@ final class GujaratiRecorder: ObservableObject {
         continue
       }
 
-      if let passage = run.heard.takePassage(everything: false) { read(passage) }
+      if let passage = run.heard.takePassage(everything: false) { read(passage, openedAt: run.openedAt) }
       if run.isInterrupted {
         // The microphone went away: keep what was said and open again, on whatever is
         // left rather than the glasses that may have just dropped.
@@ -160,17 +183,22 @@ final class GujaratiRecorder: ObservableObject {
     guard let run = current else { return }
     current = nil
     run.stopAudio()
-    if let passage = run.heard.takePassage(everything: true) { read(passage) }
+    if let passage = run.heard.takePassage(everything: true) { read(passage, openedAt: run.openedAt) }
   }
 
   /// Transcribes the passage after the ones before it, and adds its words.
-  private func read(_ passage: [Float]) {
+  private func read(_ passage: GujaratiHeard.Passage, openedAt: Double) {
     let earlier = reading
+    let start = openedAt + passage.start
     reading = Task { [weak self, hearing] in
       await earlier?.value
-      let text = await hearing.transcribe(passage)
-      guard let self, !text.isEmpty else { return }
-      self.transcript = self.transcript.isEmpty ? text : self.transcript + " " + text
+      let heard = await hearing.hear(passage.samples, start: start)
+      guard !heard.text.isEmpty else { return }
+      let voices = await VoiceEngine.shared.windows(in: passage.samples, start: start)
+      guard let self else { return }
+      self.transcript = self.transcript.isEmpty ? heard.text : self.transcript + " " + heard.text
+      self.words += heard.words
+      self.windows += voices
     }
   }
 
@@ -183,8 +211,10 @@ final class GujaratiRecorder: ObservableObject {
 /// One microphone opening: the engine, its tap and route watching. The audio
 /// thread writes into `heard`, which has its own lock.
 @MainActor
-private final class GujaratiRun {
+final class GujaratiRun {
   let heard = GujaratiHeard()
+  /// Seconds from the start of the meeting to this opening.
+  var openedAt = 0.0
   private let engine = AVAudioEngine()
   private var tapInstalled = false
   private var audioEnded = false
@@ -250,7 +280,13 @@ private final class GujaratiRun {
 
 /// The audio of one opening that has not been read yet, at 16 kHz. Written from the
 /// audio thread, cut into passages from the main one.
-private final class GujaratiHeard: @unchecked Sendable {
+final class GujaratiHeard: @unchecked Sendable {
+  /// `start` is in seconds from when this microphone was opened.
+  struct Passage: Sendable {
+    let samples: [Float]
+    let start: Double
+  }
+
   static let rate: Double = 16_000
   /// A passage is cut at a pause once it is this long...
   private static let shortest = Int(6 * rate)
@@ -260,6 +296,7 @@ private final class GujaratiHeard: @unchecked Sendable {
 
   private let lock = NSLock()
   private var samples: [Float] = []
+  private var taken = 0
   private var wasInterrupted = false
 
   var interrupted: Bool {
@@ -276,6 +313,20 @@ private final class GujaratiHeard: @unchecked Sendable {
     lock.unlock()
   }
 
+  /// Everything since `from`, left in place; used while the owner teaches Jarvis their voice.
+  func samples(from: Int) -> [Float] {
+    lock.lock()
+    defer { lock.unlock() }
+    return from < samples.count ? Array(samples[max(0, from)...]) : []
+  }
+
+  /// How much was heard so far, and how loud the last tenth of a second was.
+  var now: (count: Int, level: Float) {
+    lock.lock()
+    defer { lock.unlock() }
+    return (samples.count, Self.loudness(samples.suffix(1_600)))
+  }
+
   func markInterrupted() {
     lock.lock()
     wasInterrupted = true
@@ -285,7 +336,7 @@ private final class GujaratiHeard: @unchecked Sendable {
   /// The audio gathered so far, when it is time to read it: at a pause, at the
   /// length limit, or `everything` at the end. Nil while it is too early, and for a
   /// stretch that holds no speech.
-  func takePassage(everything: Bool) -> [Float]? {
+  func takePassage(everything: Bool) -> Passage? {
     lock.lock()
     defer { lock.unlock() }
     let count = samples.count
@@ -299,10 +350,12 @@ private final class GujaratiHeard: @unchecked Sendable {
       }
     }
     let passage = samples
+    let start = Double(taken) / Self.rate
+    taken += samples.count
     samples = []
     // Under a third of a second, or silence all through: nothing to read.
     guard passage.count > Int(Self.rate / 3), Self.loudness(passage[...]) > 0.002 else { return nil }
-    return passage
+    return Passage(samples: passage, start: start)
   }
 
   private static func loudness(_ slice: ArraySlice<Float>) -> Float {
@@ -314,7 +367,7 @@ private final class GujaratiHeard: @unchecked Sendable {
 }
 
 /// Changes the microphone's audio into 16 kHz mono. Used from the audio thread only.
-private final class RecapResampler {
+final class RecapResampler {
   private let target: AVAudioFormat
   private var converter: AVAudioConverter?
 

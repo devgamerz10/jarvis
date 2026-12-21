@@ -20,6 +20,8 @@ struct RecapDetailScreen: View {
   @State private var chosenTimes: [Int: Date] = [:]
   @State private var pickingIndex: PickedAction?
   @State private var fixing: TappedWord?
+  @State private var pickingPromise: PickedAction?
+  @State private var showsTalk = false
 
   init(store: RecapStore, recapID: UUID, items: ItemStore = AppRuntime.shared.store) {
     self.store = store
@@ -43,6 +45,7 @@ struct RecapDetailScreen: View {
       .navigationTitle("")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { toolbar }
+      .navigationDestination(isPresented: $showsTalk) { TalkScreen(store: store, recapID: recapID) }
       .alert("Rename recap", isPresented: $renaming) {
         TextField("Title", text: $nameDraft)
         Button("Cancel", role: .cancel) {}
@@ -69,6 +72,15 @@ struct RecapDetailScreen: View {
     .sheet(item: $pickingIndex) { picked in
       FollowUpTimeSheet(date: picked.date) { chosenTimes[picked.index] = $0 }
     }
+    .sheet(item: $pickingPromise) { picked in
+      FollowUpTimeSheet(date: picked.date) { date in
+        guard let recap = store.recap(recapID),
+          let promise = recap.promises.first(where: { $0.line == picked.index })
+        else { return }
+        clearReminder(recap, promise)
+        setReminder(recap, promise, at: date)
+      }
+    }
   }
 
   @ToolbarContentBuilder
@@ -76,15 +88,11 @@ struct RecapDetailScreen: View {
     ToolbarItem(placement: .cancellationAction) {
       Button("Done") { dismiss() }
     }
-    if let recap = store.recap(recapID) {
+    // With voices the page keeps to its picture; holding the title opens these instead.
+    if let recap = store.recap(recapID), !recap.hasVoices {
       ToolbarItem(placement: .primaryAction) {
         Button {
-          let speaker = AppRuntime.shared.speaker
-          if speaker.isBusy {
-            speaker.stop()
-          } else {
-            Task { await speaker.say(spokenText(recap), playbackOnly: true) }
-          }
+          listen(recap)
         } label: {
           Image(systemName: "speaker.wave.2")
         }
@@ -117,6 +125,15 @@ struct RecapDetailScreen: View {
     }
   }
 
+  private func listen(_ recap: Recap) {
+    let speaker = AppRuntime.shared.speaker
+    if speaker.isBusy {
+      speaker.stop()
+    } else {
+      Task { await speaker.say(spokenText(recap), playbackOnly: true) }
+    }
+  }
+
   /// What the Listen button reads: the summary and the action items when there are
   /// any, the transcript otherwise.
   private func spokenText(_ recap: Recap) -> String {
@@ -138,10 +155,85 @@ struct RecapDetailScreen: View {
     return RecapExport.text(recap, dateLine: dateLine)
   }
 
+  @ViewBuilder
   private func page(_ recap: Recap) -> some View {
+    if recap.hasVoices { voicesPage(recap) } else { plainPage(recap) }
+  }
+
+  /// The picture and the promises first; the summary is below, for whoever scrolls.
+  private func voicesPage(_ recap: Recap) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Theme.Space.x32) {
+        VStack(alignment: .leading, spacing: Theme.Space.x6) {
+          Text(recap.title)
+            .textRole(.page)
+            .foregroundStyle(Theme.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+          Text(Format.dayTime(recap.startedAt, now: Date()) + ", " + RecapFormat.duration(recap.durationSeconds))
+            .textRole(.cardTitle)
+            .fontWeight(.regular)
+            .foregroundStyle(Theme.soft)
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+          Button { listen(recap) } label: { Label("Listen", systemImage: "speaker.wave.2") }
+          ShareLink(item: shareText(recap), subject: Text(recap.title)) {
+            Label("Share", systemImage: "square.and.arrow.up")
+          }
+          Button {
+            nameDraft = recap.title
+            renaming = true
+          } label: {
+            Label("Rename", systemImage: "pencil")
+          }
+          Button(role: .destructive) { confirmingDelete = true } label: {
+            Label("Delete", systemImage: "trash")
+          }
+        }
+        MeetingVoices(
+          recap: recap,
+          reminder: { promise in reminder(recap, promise) },
+          due: { promise in promise.due(meetingEnded: recap.endedAt, now: Date(), calendar: .current) },
+          onPromise: { promise in togglePromise(recap, promise) },
+          onChangeTime: { promise in
+            let due = reminder(recap, promise)
+              ?? promise.due(meetingEnded: recap.endedAt, now: Date(), calendar: .current)
+            pickingPromise = PickedAction(index: promise.line, date: due)
+          },
+          onRemove: { promise in
+            clearReminder(recap, promise)
+            store.removePromise(recap.id, line: promise.line)
+          })
+        notes(recap, showsActions: recap.promises.isEmpty)
+      }
+      .padding(.horizontal, Theme.Space.x22)
+      .padding(.top, Theme.Space.x8)
+      .padding(.bottom, Theme.Space.x32)
+    }
+    .safeAreaInset(edge: .bottom) {
+      Button { showsTalk = true } label: { WhiteButtonLabel(title: "See who said what") }
+        .buttonStyle(PressStyle())
+        .padding(.horizontal, Theme.Space.x22)
+        .padding(.vertical, Theme.Space.x8)
+    }
+  }
+
+  private func plainPage(_ recap: Recap) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Theme.Space.x16) {
         DetailHeader(recap: recap)
+        notes(recap, showsActions: true)
+        TranscriptPanel(text: recap.transcript, expanded: $showsTranscript) { fixing = TappedWord(word: $0) }
+      }
+      .padding(.horizontal, Theme.Space.gutter)
+      .padding(.top, Theme.Space.x8)
+      .padding(.bottom, Theme.Space.x32)
+    }
+  }
+
+  private func notes(_ recap: Recap, showsActions: Bool) -> some View {
+    VStack(alignment: .leading, spacing: Theme.Space.x16) {
         if store.summarisingID == recap.id {
           SummarisingPanel()
         } else if recap.summary.isEmpty {
@@ -157,7 +249,7 @@ struct RecapDetailScreen: View {
         } else {
           SummaryPanel(points: recap.summary)
         }
-        if !recap.actions.isEmpty {
+        if showsActions, !recap.actions.isEmpty {
           ActionsPanel(
             recap: recap,
             followUps: followUps(for: recap),
@@ -171,11 +263,6 @@ struct RecapDetailScreen: View {
             }
           )
         }
-        TranscriptPanel(text: recap.transcript, expanded: $showsTranscript) { fixing = TappedWord(word: $0) }
-      }
-      .padding(.horizontal, Theme.Space.gutter)
-      .padding(.top, Theme.Space.x8)
-      .padding(.bottom, Theme.Space.x32)
     }
   }
 }
@@ -224,6 +311,45 @@ extension RecapDetailScreen {
     }
     FollowUpLinks.save(links)
     TickCue.done()
+  }
+
+  // Promises share the store of follow-up links; their keys sit far above any action's.
+  private func promiseKey(_ recap: Recap, _ promise: RecapPromise) -> String {
+    FollowUpLinks.id(recap.id, 1_000_000 + promise.line)
+  }
+
+  /// When the reminder rings, or nil when there is none.
+  fileprivate func reminder(_ recap: Recap, _ promise: RecapPromise) -> Date? {
+    guard let id = links[promiseKey(recap, promise)] else { return nil }
+    return items.items.first { $0.id == id }?.due
+  }
+
+  fileprivate func togglePromise(_ recap: Recap, _ promise: RecapPromise) {
+    if reminder(recap, promise) != nil {
+      clearReminder(recap, promise)
+      TickCue.undone()
+    } else {
+      setReminder(
+        recap, promise, at: promise.due(meetingEnded: recap.endedAt, now: Date(), calendar: .current))
+    }
+  }
+
+  fileprivate func setReminder(_ recap: Recap, _ promise: RecapPromise, at date: Date) {
+    let speaker = recap.speaker(of: promise)
+    // Someone else's promise is something to ask them about.
+    let title = speaker?.isMe == true ? promise.text : (speaker?.label ?? "Someone") + ": " + promise.text
+    let item = Item(kind: .reminder, title: title, due: date, createdAt: Date())
+    items.apply(.save(item))
+    links[promiseKey(recap, promise)] = item.id
+    FollowUpLinks.save(links)
+    TickCue.done()
+  }
+
+  fileprivate func clearReminder(_ recap: Recap, _ promise: RecapPromise) {
+    let key = promiseKey(recap, promise)
+    if let id = links[key] { items.remove(id) }
+    links[key] = nil
+    FollowUpLinks.save(links)
   }
 
   fileprivate func undo(_ recap: Recap, _ index: Int) {
