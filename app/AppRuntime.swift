@@ -206,7 +206,7 @@ final class AppRuntime {
   /// recorded and no keep-alive stream. Only then may its settings be touched.
   private var sessionIsFree: Bool {
     conversation.phase == .idle && !speaker.isBusy && !recaps.isRecording && !recaps.isStarting && !keeper.isRunning
-      && !VoiceTeacher.isListening
+      && !VoiceTeacher.isListening && !OnPhoneTest.isPlaying
   }
 
   /// Moves repeating items on, replaces every pending notification at once (with the

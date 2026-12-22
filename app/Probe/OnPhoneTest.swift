@@ -145,7 +145,11 @@ final class OnPhoneTest: ObservableObject {
 
   private static let stepKey = "phoneTestStep"
   private let queue = DispatchQueue(label: "jarvis.phone-test", qos: .userInitiated)
-  private var player: AVAudioPlayer?
+  private static var player: AVAudioPlayer?
+  /// The rest of Jarvis leaves the audio session alone meanwhile, or the voice breaks up.
+  static var isPlaying: Bool { player?.isPlaying ?? false }
+  static let arjunFile = FileManager.default.temporaryDirectory.appendingPathComponent("arjun.wav")
+  @Published private(set) var hasVoice = FileManager.default.fileExists(atPath: OnPhoneTest.arjunFile.path)
   private var recorder: MicRecorder?
   private var collected: Collected?
   private let stopWanted = OSAllocatedUnfairLock(initialState: false)
@@ -282,7 +286,7 @@ final class OnPhoneTest: ObservableObject {
         return
       }
       let show = progress { self.voice = $0 }
-      let place = FileManager.default.temporaryDirectory.appendingPathComponent("arjun.wav")
+      let place = Self.arjunFile
       try? FileManager.default.removeItem(at: place)
       voice = await onQueue("Arjun's voice") {
         let start = Date()
@@ -311,12 +315,13 @@ final class OnPhoneTest: ObservableObject {
         lines.append("Phone: \(Self.heat)")
         return lines.joined(separator: "\n")
       }
+      hasVoice = FileManager.default.fileExists(atPath: place.path)
       play(place)
     }
   }
 
   func playAgain() {
-    play(FileManager.default.temporaryDirectory.appendingPathComponent("arjun.wav"))
+    play(Self.arjunFile)
   }
 
   private func play(_ url: URL) {
@@ -324,8 +329,9 @@ final class OnPhoneTest: ObservableObject {
     do {
       try AVAudioSession.sharedInstance().setCategory(.playback)
       try AVAudioSession.sharedInstance().setActive(true)
-      player = try AVAudioPlayer(contentsOf: url)
-      player?.play()
+      let player = try AVAudioPlayer(contentsOf: url)
+      Self.player = player
+      player.play()
     } catch {
       voice += "\nCould not play: \(error.localizedDescription)"
     }
@@ -497,6 +503,7 @@ struct OnPhoneTestSection: View {
         .disabled(!ready)
       Button("Play Arjun again") { test.playAgain() }
         .disabled(test.busy || test.recording)
+      if test.hasVoice { ShareLink("Send Arjun's sound file", item: OnPhoneTest.arjunFile) }
       line(test.voice)
       Button(test.recording ? "Stop and read it" : "5. Record yourself") {
         Task { if test.recording { await test.stopRecording() } else { await test.startRecording() } }
