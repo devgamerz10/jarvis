@@ -1,4 +1,4 @@
-// The big language model's place in the app: its one download (2.5 GB, over Wi-Fi,
+// The big language model's place in the app: its one download (2.5 GB, over Wi-Fi or mobile data,
 // continues while Jarvis is in the background), and the Gujarati meeting notes it writes.
 
 import Combine
@@ -43,7 +43,7 @@ final class Brain: NSObject, ObservableObject {
 
   var detail: String {
     switch state {
-    case .missing: return "Qwen3 4B, for Gujarati meeting notes. 2.5 GB, once, on Wi-Fi"
+    case .missing: return "Qwen3 4B, for Gujarati meeting notes. 2.5 GB, once, on Wi-Fi or 5G"
     case .downloading(let part): return "Downloading, \(Int(part * 100))% of 2.5 GB"
     case .checking: return "Checking the file\u{2026}"
     case .ready: return "Ready. Writes notes from Gujarati meetings"
@@ -87,7 +87,6 @@ final class Brain: NSObject, ObservableObject {
   private func openSession() -> URLSession {
     if let session { return session }
     let settings = URLSessionConfiguration.background(withIdentifier: Self.sessionName)
-    settings.allowsCellularAccess = false
     settings.isDiscretionary = false
     let made = URLSession(configuration: settings, delegate: self, delegateQueue: nil)
     session = made
