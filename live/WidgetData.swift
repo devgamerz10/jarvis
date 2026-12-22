@@ -189,7 +189,7 @@ struct JarvisProvider: TimelineProvider {
       dates.append(moment)
     }
     var refresh = JarvisProvider.refresh
-    if let tickedAt = snapshot?.tickedAt, abs(now.timeIntervalSince(tickedAt)) < JarvisProvider.justTicked {
+    if ticking, let tickedAt = snapshot?.tickedAt, abs(now.timeIntervalSince(tickedAt)) < JarvisProvider.justTicked {
       dates = dates.filter { $0 <= now.addingTimeInterval(JarvisProvider.quickAhead) }
       refresh = JarvisProvider.quickAhead
     }
