@@ -21,6 +21,7 @@ final class WidgetFeed {
   private var watch: Set<AnyCancellable> = []
   private var pending: Task<Void, Never>?
   private var last: WidgetSnapshot?
+  private var tickedAt: Date?
 
   private init() {}
 
@@ -36,8 +37,9 @@ final class WidgetFeed {
       .store(in: &watch)
   }
 
-  /// Writes now. For a change the widget itself asked for, which redraws as soon as it returns.
-  func pushNow() {
+  /// Writes now. For a tick on the widget itself, which redraws as soon as this returns.
+  func pushTick() {
+    tickedAt = Date()
     pending?.cancel()
     pending = nil
     push()
@@ -66,10 +68,12 @@ final class WidgetFeed {
     let money = runtime.money.entries
       .filter { $0.date > moneyAfter }
       .map { WidgetSnapshot.Money(paise: $0.paise, isIncome: $0.isIncome, date: $0.date) }
-    let snapshot = WidgetSnapshot(items: items, money: money)
+    let snapshot = WidgetSnapshot(items: items, money: money, tickedAt: tickedAt)
     if snapshot == last { return }
     if WidgetShare.write(snapshot) {
       last = snapshot
+      // The list first: it is the one he taps and watches.
+      WidgetCenter.shared.reloadTimelines(ofKind: "JarvisTodo")
       WidgetCenter.shared.reloadAllTimelines()
     }
   }

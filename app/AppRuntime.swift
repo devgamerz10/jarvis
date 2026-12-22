@@ -218,7 +218,8 @@ final class AppRuntime {
     if UIApplication.shared.applicationState == .active { NeuralVoice.shared.prepare()
       GujaratiPack.shared.prepare()
       Brain.shared.resume() }
-    if sessionIsFree { listener.refreshRoute() }
+    // Not for a widget's tick in the background: it is slow, and the tick waits for it.
+    if sessionIsFree, UIApplication.shared.applicationState == .active { listener.refreshRoute() }
     store.rollForward(now: Date())
     syncTask?.cancel()
     syncTask = Task { [store, notifier, speaker, conversation] in
