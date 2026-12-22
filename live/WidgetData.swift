@@ -135,6 +135,11 @@ struct JarvisProvider: TimelineProvider {
   /// Widgets that count down are asked again this often, so the minutes stay right.
   private static let refresh: TimeInterval = 2 * 60 * 60
 
+  /// iOS draws every entry before it shows the first. Right after a tick only the next
+  /// half hour is made, so the change shows quickly; the rest follows with the next refresh.
+  private static let justTicked: TimeInterval = 20
+  private static let quickAhead: TimeInterval = 30 * 60
+
   /// The widget says how long is left.
   var ticking = true
 
@@ -183,9 +188,14 @@ struct JarvisProvider: TimelineProvider {
     for moment in moments.sorted() where moment > (dates.last ?? now) {
       dates.append(moment)
     }
+    var refresh = JarvisProvider.refresh
+    if let tickedAt = snapshot?.tickedAt, abs(now.timeIntervalSince(tickedAt)) < JarvisProvider.justTicked {
+      dates = dates.filter { $0 <= now.addingTimeInterval(JarvisProvider.quickAhead) }
+      refresh = JarvisProvider.quickAhead
+    }
     let entries = dates.map { JarvisEntry(date: $0, snapshot: snapshot, calendar: calendar) }
     let policy: TimelineReloadPolicy = ticking
-      ? .after(now.addingTimeInterval(JarvisProvider.refresh)) : .atEnd
+      ? .after(now.addingTimeInterval(refresh)) : .atEnd
     completion(Timeline(entries: entries, policy: policy))
   }
 }
