@@ -14,18 +14,31 @@ struct TickTaskIntent: LiveActivityIntent {
   @Parameter(title: "Task")
   var taskID: String
 
+  /// The due time the widget showed, in seconds; 0 for none.
+  @Parameter(title: "Due")
+  var due: Double
+
   init() {}
 
-  init(taskID: String) {
+  init(taskID: String, due: Double) {
     self.taskID = taskID
+    self.due = due
   }
 
   func perform() async throws -> some IntentResult {
-    let text = taskID
+    let text = taskID, shown = due
     await MainActor.run {
       guard let id = UUID(uuidString: text) else { return }
-      // The same call as the tick box on Today.
-      AppRuntime.shared.store.markDone(id)
+      let store = AppRuntime.shared.store
+      // The widget shows a repeating task at its current occurrence, so the store must too.
+      store.rollForward(now: Date())
+      // A second tap before the widget redraws: the task is already done, or it repeats
+      // and has moved on, and the next one must not be ticked too.
+      if let item = store.items.first(where: { $0.id == id }), item.doneAt == nil,
+        abs((item.due?.timeIntervalSince1970 ?? 0) - shown) < 1 {
+        // The same call as the tick box on Today.
+        store.markDone(id)
+      }
       WidgetFeed.shared.pushNow()
     }
     return .result()

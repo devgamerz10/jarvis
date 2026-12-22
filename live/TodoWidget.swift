@@ -17,10 +17,15 @@ struct TickTaskIntent: LiveActivityIntent {
   @Parameter(title: "Task")
   var taskID: String
 
+  /// The due time the widget showed, in seconds; 0 for none.
+  @Parameter(title: "Due")
+  var due: Double
+
   init() {}
 
-  init(taskID: String) {
+  init(taskID: String, due: Double) {
     self.taskID = taskID
+    self.due = due
   }
 
   func perform() async throws -> some IntentResult { .result() }
@@ -298,17 +303,41 @@ private struct TickRing: View {
   var size: CGFloat = 22
 
   var body: some View {
-    Button(intent: TickTaskIntent(taskID: item.id.uuidString)) {
-      Circle()
-        .strokeBorder(colour, lineWidth: 2)
-        .frame(width: size, height: size)
-        .frame(width: 32, alignment: .leading)
-        .frame(maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .widgetAccentable()
+    // A toggle, not a button: iOS shows it ticked at once, while the app is still waking up.
+    Toggle(
+      isOn: false,
+      intent: TickTaskIntent(taskID: item.id.uuidString, due: item.due?.timeIntervalSince1970 ?? 0)
+    ) {
+      Text("Mark \(item.title) done")
     }
-    .buttonStyle(.plain)
-    .accessibilityLabel("Mark \(item.title) done")
+    .toggleStyle(TickStyle(colour: colour, size: size))
+  }
+}
+
+private struct TickStyle: ToggleStyle {
+  let colour: Color
+  let size: CGFloat
+  /// Reaches into the row's own margin, so a tap beside the ring counts too.
+  private static let reach: CGFloat = 12
+
+  func makeBody(configuration: Configuration) -> some View {
+    Group {
+      if configuration.isOn {
+        Image(systemName: "checkmark.circle.fill")
+          .font(.system(size: size - 1, weight: .semibold))
+          .foregroundStyle(colour)
+      } else {
+        Circle()
+          .strokeBorder(colour, lineWidth: 2)
+      }
+    }
+    .frame(width: size, height: size)
+    .frame(width: 32, alignment: .leading)
+    .padding(.leading, Self.reach)
+    .frame(maxHeight: .infinity)
+    .contentShape(Rectangle())
+    .widgetAccentable()
+    .padding(.leading, -Self.reach)
   }
 }
 
