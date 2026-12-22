@@ -136,8 +136,8 @@ private final class Collected {
 @MainActor
 final class OnPhoneTest: ObservableObject {
   @Published private(set) var files = "Not downloaded"
-  @Published private(set) var hearing = "Not run"
-  @Published private(set) var voice = "Not run"
+  @Published private(set) var hearing = UserDefaults.standard.string(forKey: "phoneTestHearing") ?? "Not run"
+  @Published private(set) var voice = UserDefaults.standard.string(forKey: "phoneTestVoice") ?? "Not run"
   @Published private(set) var own = "Not run"
   @Published private(set) var busy = false
   @Published private(set) var recording = false
@@ -419,6 +419,9 @@ final class OnPhoneTest: ObservableObject {
     await NeuralVoice.shared.release()
     await work()
     UIApplication.shared.isIdleTimerDisabled = false
+    // Kept for when the page is closed; his own recording is not.
+    UserDefaults.standard.set(hearing, forKey: "phoneTestHearing")
+    UserDefaults.standard.set(voice, forKey: "phoneTestVoice")
     busy = false
   }
 
