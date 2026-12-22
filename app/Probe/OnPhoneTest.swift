@@ -171,7 +171,6 @@ final class OnPhoneTest: ObservableObject {
   func download() async {
     await whileAwake {
       let settings = URLSessionConfiguration.default
-      settings.allowsCellularAccess = false
       settings.waitsForConnectivity = true
       let session = URLSession(configuration: settings)
       defer { session.finishTasksAndInvalidate() }
@@ -485,7 +484,7 @@ struct OnPhoneTestSection: View {
 
   var body: some View {
     Section("New voice test") {
-      Button("1. Download (2.6 GB, Wi-Fi, keep open)") { Task { await test.download() } }
+      Button("1. Download (2.6 GB, Wi-Fi or 5G, keep open)") { Task { await test.download() } }
         .disabled(test.busy || test.filesReady)
       line(test.files)
       Button("2. Test hearing") { Task { await test.hear(rounds: 1) } }
