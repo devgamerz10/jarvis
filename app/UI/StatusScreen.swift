@@ -16,6 +16,7 @@ struct StatusScreen: View {
   @ObservedObject private var brain = Brain.shared
   @AppStorage(NeuralVoice.enabledKey) private var naturalVoice = true
   @AppStorage(NeuralVoice.voiceKey) private var voiceIndex = NeuralVoice.defaultVoice
+  @AppStorage(ArjunVoice.enabledKey) private var arjunVoice = true
   @AppStorage("meetingLead") private var meetingLead = 10
   @AppStorage("morningBrief") private var morningBrief = true
   @Environment(\.openURL) private var openURL
@@ -193,6 +194,13 @@ struct StatusScreen: View {
         }
         .padding(.vertical, Theme.Space.x8)
         .overlay(alignment: .top) { RowDivider(hidden: false) }
+      }
+      SettingRow(title: "Arjun, the Gujarati voice", detail: ArjunVoice.detail) {
+        Toggle("Arjun, the Gujarati voice", isOn: $arjunVoice)
+          .labelsHidden()
+          .tint(Theme.accent)
+          .disabled(!ArjunVoice.filesPresent)
+          .onChange(of: arjunVoice) { _, on in if !on { Task { await ArjunVoice.shared.release() } } }
       }
       SettingRow(
         title: "Works offline", detail: offline.detail(gujaratiReady: gujaratiPack.state == .ready)

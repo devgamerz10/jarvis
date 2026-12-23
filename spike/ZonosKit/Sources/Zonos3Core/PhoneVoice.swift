@@ -10,11 +10,14 @@ public final class PhoneVoice {
     tts = try Zonos3TTS(directory: directory)
   }
 
-  public func speak(_ text: String, speaker: [Float], seed: UInt64) throws -> SynthesisResult {
+  /// `onChunk` gets the sound as it is made (44.1 kHz mono); returning false stops it.
+  public func speak(
+    _ text: String, speaker: [Float], seed: UInt64, onChunk: (([Float]) -> Bool)? = nil
+  ) throws -> SynthesisResult {
     var options = SynthesisOptions()
     options.seed = seed
     options.maxFrames = 450
-    return try tts.synthesize(text: text, speakerEmbedding: speaker, options: options)
+    return try tts.synthesize(text: text, speakerEmbedding: speaker, options: options, onChunk: onChunk)
   }
 
   /// Call after the last reference is gone.

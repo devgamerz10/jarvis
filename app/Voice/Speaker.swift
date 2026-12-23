@@ -13,6 +13,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   private var neuralEngine: AVAudioEngine?
   private var neuralPlayer: AVAudioPlayerNode?
   private var feeder: Task<Void, Never>?
+  /// Arjun's sound waiting in the player, in samples, until there is enough to begin.
+  private var arjunQueued = 0
 
   override init() {
     super.init()
@@ -68,6 +70,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     // One utterance a sentence, with a short rest after each, a slightly slower pace
     // and a touch more warmth at the start: spoken in one run it sounds like a machine.
     let sentences = Self.sentences(in: words)
+    if Gujarati.isGujarati(words), await sayAsArjun(sentences) { return }
     if await sayNaturally(sentences) { return }
     let utterances = sentences.enumerated().map { index, sentence -> AVSpeechUtterance in
       let utterance = AVSpeechUtterance(string: sentence)
@@ -163,6 +166,107 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     return true
   }
 
+  // MARK: - Arjun, the Gujarati voice
+
+  /// Speaks Gujarati as Arjun, playing the sound while it is still being made. False
+  /// when he cannot speak now (off, no files, in the background, no memory), so the
+  /// caller uses the small Gujarati voice; true once he has spoken or was stopped.
+  private func sayAsArjun(_ sentences: [String]) async -> Bool {
+    guard ArjunVoice.isUsable, let opening = sentences.first,
+      let format = AVAudioFormat(standardFormatWithSampleRate: ArjunVoice.rate, channels: 1)
+    else { return false }
+    let token = NSObject()
+    let id = ObjectIdentifier(token)
+    speaking = id
+    let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
+    engine.attach(player)
+    engine.connect(player, to: engine.mainMixerNode, format: format)
+    do {
+      try engine.start()
+    } catch {
+      speaking = nil
+      return false
+    }
+    neuralEngine = engine
+    neuralPlayer = player
+    arjunQueued = 0
+
+    let first = await arjun(opening, id: id, format: format)
+    guard speaking == id else { return true }  // stopped meanwhile
+    guard first else {
+      // He made no sound: the small voice says it.
+      player.stop()
+      engine.stop()
+      neuralPlayer = nil
+      neuralEngine = nil
+      speaking = nil
+      return false
+    }
+
+    let rest = Array(sentences.dropFirst())
+    let characters = sentences.reduce(0) { $0 + $1.count }
+    // He makes speech about as fast as he says it; this is a generous ceiling.
+    let limit = 15 + Double(characters) * 0.3 + Double(sentences.count) * 2
+    await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+      waiting = cont
+      feeder = Task { [weak self] in
+        for sentence in rest {
+          guard let self, !Task.isCancelled, self.speaking == id else { return }
+          Self.scheduleSilence(0.3, on: player, format: format)
+          // A sentence that failed is skipped; the pause is kept either way.
+          _ = await self.arjun(sentence, id: id, format: format)
+        }
+        guard let self, !Task.isCancelled, self.speaking == id else { return }
+        // Too short to have begun by itself.
+        if !player.isPlaying {
+          player.play()
+          self.beganAt = Date()
+        }
+        guard let tail = Self.silence(0.05, format: format) else {
+          self.done(id)
+          return
+        }
+        player.scheduleBuffer(tail, completionCallbackType: .dataPlayedBack) { _ in
+          Task { @MainActor [weak self] in self?.done(id) }
+        }
+      }
+      timeout = Task { [weak self] in
+        try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+        guard !Task.isCancelled, let self, self.speaking == id else { return }
+        self.stop()
+      }
+    }
+    _ = token
+    return true
+  }
+
+  /// One sentence from Arjun into the player, piece by piece. Everything comes back
+  /// through the main queue, so the pieces stay in order. True when he made sound.
+  private func arjun(_ sentence: String, id: ObjectIdentifier, format: AVAudioFormat) async -> Bool {
+    await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+      ArjunVoice.shared.speak(
+        sentence,
+        onChunk: { [weak self] samples in
+          DispatchQueue.main.async {
+            MainActor.assumeIsolated { self?.feed(samples, id: id, format: format) }
+          }
+        },
+        done: { heard in DispatchQueue.main.async { cont.resume(returning: heard) } })
+    }
+  }
+
+  private func feed(_ samples: [Float], id: ObjectIdentifier, format: AVAudioFormat) {
+    guard speaking == id, let player = neuralPlayer else { return }
+    Self.schedule(NeuralVoice.Clip(samples: samples, rate: ArjunVoice.rate), on: player, format: format)
+    arjunQueued += samples.count
+    // Begin with 0.4 s in hand, so a slow moment does not leave a gap straight away.
+    if !player.isPlaying, Double(arjunQueued) >= ArjunVoice.rate * 0.4 {
+      player.play()
+      beganAt = Date()
+    }
+  }
+
   private static func schedule(_ clip: NeuralVoice.Clip, on player: AVAudioPlayerNode, format: AVAudioFormat) {
     guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(clip.samples.count)),
       let channel = buffer.floatChannelData?[0]
@@ -200,7 +304,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
       let afterNext = index + 2 < characters.count ? characters[index + 2] : "A"
       let lastWord = current.dropLast().split(separator: " ").last.map(String.init) ?? ""
       let short = ["dr", "mr", "mrs", "ms", "st", "no", "vs", "rs"].contains(lastWord.lowercased())
-      if next == " ", afterNext.isUppercase || afterNext.isNumber, !short {
+      // Gujarati has no capital letters: any Gujarati letter may begin a sentence.
+      let gujarati = afterNext.unicodeScalars.first.map { (0x0A80...0x0AFF).contains($0.value) } ?? false
+      if next == " ", afterNext.isUppercase || afterNext.isNumber || gujarati, !short {
         result.append(current.trimmingCharacters(in: .whitespaces))
         current = ""
       }
@@ -326,6 +432,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     speaking = nil
     feeder?.cancel()
     feeder = nil
+    ArjunVoice.shared.stop()
+    arjunQueued = 0
     neuralPlayer?.stop()
     neuralEngine?.stop()
     neuralPlayer = nil

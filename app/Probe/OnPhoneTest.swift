@@ -417,6 +417,7 @@ final class OnPhoneTest: ObservableObject {
     UIApplication.shared.isIdleTimerDisabled = true
     await IndicHearing.shared.release()
     await NeuralVoice.shared.release()
+    await ArjunVoice.shared.release()
     await work()
     UIApplication.shared.isIdleTimerDisabled = false
     // Kept for when the page is closed; his own recording is not.

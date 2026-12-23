@@ -173,6 +173,7 @@ final class Brain: NSObject, ObservableObject {
     // Make room: the speech models load again by themselves when next needed.
     await IndicHearing.shared.release()
     await NeuralVoice.shared.release()
+    await ArjunVoice.shared.release()
     defer {
       NotificationCenter.default.removeObserver(watch)
       UIApplication.shared.isIdleTimerDisabled = wasAwake
