@@ -57,6 +57,8 @@ enum Theme {
     static let shadow = Color(red: 0, green: 0, blue: 30.0 / 255.0).opacity(0.7)
     /// Used instead of the material when Reduce Transparency is on.
     static let solid = Color(hex: 0x1F2650)
+    /// Behind the rows of a list card: one even colour, so no row looks lighter than the next.
+    static let rows = Color(hex: 0x1F2650).opacity(0.82)
     /// Flat fills for things that sit inside a panel (never glass on glass).
     static let flat = Color.white.opacity(0.12)
     static let flatSelected = Color.white.opacity(0.16)
@@ -105,7 +107,6 @@ enum Theme {
     static let orbitRing: CGFloat = 360
     static let mascotShadowWidth: CGFloat = 180
     static let mascotShadowHeight: CGFloat = 26
-    static let timeColumn: CGFloat = 50
     static let track: CGFloat = 22
     static let trackBar: CGFloat = 4
     static let nowDot: CGFloat = 14

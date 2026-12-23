@@ -19,6 +19,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     synthesizer.delegate = self
   }
 
+  /// When the last sentence was first heard, for Status.
+  private(set) var beganAt: Date?
+
   /// True while a sentence is being spoken aloud.
   var isBusy: Bool { speaking != nil }
 
@@ -55,6 +58,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !words.isEmpty else { return }
     stop()
+    beganAt = nil
     if playbackOnly {
       VoiceSession.openForSpeech()
     } else {
@@ -82,6 +86,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
       waiting = cont
       speaking = id
       for utterance in utterances { synthesizer.speak(utterance) }
+      beganAt = Date()
       timeout = Task { [weak self] in
         try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
         guard !Task.isCancelled, let self, self.speaking == id else { return }
@@ -131,6 +136,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
       feeder = Task { [weak self] in
         Self.schedule(first, on: player, format: format)
         player.play()
+        self?.beganAt = Date()
         for sentence in rest {
           let clip = await voice.synthesize(sentence, ceiling: 8)
           guard !Task.isCancelled, self?.speaking == id else { return }

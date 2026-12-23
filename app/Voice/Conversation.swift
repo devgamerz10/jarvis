@@ -46,6 +46,8 @@ final class Conversation: ObservableObject {
   private var englishHeard = ""
   /// How long the last command took, for the Status screen.
   private(set) static var lastTiming = ""
+  /// When he stopped speaking, until the reply to it has begun.
+  private var repliesTo: Date?
   /// True while the conversation is in Gujarati, so the replies are too.
   private(set) var inGujarati = false
   /// The card's button, when it was tapped instead of answering aloud.
@@ -97,6 +99,8 @@ final class Conversation: ObservableObject {
     guard phase == .idle, flow == nil else { return }
     self.typed = typed
     replaced = replacing
+    repliesTo = nil
+    Self.lastTiming = ""
     mayRepeat = true
     pending = nil
     tapped = nil
@@ -370,14 +374,16 @@ final class Conversation: ObservableObject {
       if case .save = outcome, let old = replaced { store.remove(old.id) }
       replaced = nil
       store.apply(outcome)
-      await notifier.sync(with: store.items)
-      guard !Task.isCancelled else { return }
+      // The alerts are handed to iOS while he already hears the answer.
+      notifier.countDropped(store.items)
+      let syncing = Task { [notifier, store] in await notifier.sync(with: store.items) }
       var sentence = confirmation(for: outcome, now: now)
       if let warning = alertWarning(for: outcome) {
         sentence += " " + warning
       }
       mood = .happy
       await say(sentence, always: false)
+      await syncing.value
 
     case .answer:
       let facts = confirmation(for: outcome, now: now, askedDay: heard.detected)
@@ -390,10 +396,10 @@ final class Conversation: ObservableObject {
     case .cancelLast:
       // "Cancel that": the same undo as the button.
       let undone = store.cancelLast()
-      await notifier.sync(with: store.items)
-      guard !Task.isCancelled else { return }
+      let syncing = Task { [notifier, store] in await notifier.sync(with: store.items) }
       mood = undone ? .happy : .oops
       await say(undone ? Phrases.cancelled : Phrases.nothingToCancel, always: !undone)
+      await syncing.value
 
     case .refuse, .askBack, .choose:
       mood = .oops
@@ -427,6 +433,7 @@ final class Conversation: ObservableObject {
       if !isAnswer {
         lastHeard = text
         englishHeard = text
+        repliesTo = listener.quietSince
       }
       // The same audio in Gujarati, mostly read already while he spoke.
       if let live = listener.live {
@@ -463,6 +470,12 @@ final class Conversation: ObservableObject {
   }
 
   private func understand(_ text: String) async -> Heard {
+    // A plain "remind me to ..." needs no model, which would take another second or more.
+    if let title = QuickReminder.title(in: text) {
+      return Heard(
+        text: text, kind: .reminder, title: title, leadMinutes: nil,
+        detected: DateFinder.date(in: text, now: Date()))
+    }
     let understood = await understander.understand(text)
     var lead = understood.leadMinutes
     if understood.kind == .meeting && lead == nil {
@@ -496,7 +509,12 @@ final class Conversation: ObservableObject {
     lastSentence = sentence
     guard always || speakBack else { return }
     phase = .speaking
+    let asked = repliesTo
+    repliesTo = nil
     await speaker.say(sentence)
+    if let asked, let began = speaker.beganAt {
+      Self.lastTiming += String(format: ", reply began %.1f s after you stopped", began.timeIntervalSince(asked))
+    }
   }
 
   private func ended(_ id: UUID) {

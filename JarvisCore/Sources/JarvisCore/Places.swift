@@ -18,7 +18,8 @@ public struct Place: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// A reminder that waits for a place instead of a time. It stays until it is marked done.
+/// A reminder that waits for a place instead of a time. It speaks up on one visit only,
+/// unless it was asked for every time.
 public struct PlaceReminder: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var title: String
@@ -26,30 +27,43 @@ public struct PlaceReminder: Codable, Equatable, Identifiable, Sendable {
     /// True when it fires on reaching the place, false on leaving it.
     public var onArrive: Bool
     public var createdAt: Date
+    /// True for "every time I reach home". Absent in older files.
+    public var everyVisit: Bool?
+    /// When Jarvis noticed that its notification had been shown; nil while it still waits.
+    public var firedAt: Date?
 
-    public init(id: UUID = UUID(), title: String, placeID: UUID, onArrive: Bool, createdAt: Date) {
+    public var isEveryVisit: Bool { everyVisit == true }
+    public var isWaiting: Bool { isEveryVisit || firedAt == nil }
+
+    public init(
+        id: UUID = UUID(), title: String, placeID: UUID, onArrive: Bool, createdAt: Date,
+        everyVisit: Bool? = nil, firedAt: Date? = nil
+    ) {
         self.id = id
         self.title = title
         self.placeID = placeID
         self.onArrive = onArrive
         self.createdAt = createdAt
+        self.everyVisit = everyVisit
+        self.firedAt = firedAt
     }
 }
 
 public enum PlaceCommand: Equatable, Sendable {
     /// "Remind me to collect the samples when I reach the factory."
-    case remind(title: String, place: String, onArrive: Bool)
+    case remind(title: String, place: String, onArrive: Bool, everyVisit: Bool = false)
     /// "Save this place as factory."
     case savePlace(name: String)
 
     private static let arriveWords = "reach|get back to|come back to|get to|arrive at|arrive in|arrive|come to|go to|am at|am in|get|come|at|in"
+    private static let joinWords = "every time|each time|whenever|when|once|as soon as"
     private static let leaveWords = "leave|am leaving|leaving|get out of|go from"
 
     private static let patterns: [(String, [String])] = [
-        ("^(?:please )?(?:remind me|tell me|ask me)(?: to)? (.+?) (?:when|once|as soon as) i(?:'m| am)? (\(leaveWords)|\(arriveWords)) (.+)$",
-         ["title", "verb", "place"]),
-        ("^(?:when|once|as soon as) i(?:'m| am)? (\(leaveWords)|\(arriveWords)) (.+?),? (?:please )?(?:remind me|tell me|ask me)(?: to)? (.+)$",
-         ["verb", "place", "title"]),
+        ("^(?:please )?(?:remind me|tell me|ask me)(?: to)? (.+?) (\(joinWords)) i(?:'m| am)? (\(leaveWords)|\(arriveWords)) (.+)$",
+         ["title", "join", "verb", "place"]),
+        ("^(\(joinWords)) i(?:'m| am)? (\(leaveWords)|\(arriveWords)) (.+?),? (?:please )?(?:remind me|tell me|ask me)(?: to)? (.+)$",
+         ["join", "verb", "place", "title"]),
     ]
 
     private static let savePatterns = [
@@ -78,7 +92,9 @@ public enum PlaceCommand: Equatable, Sendable {
             guard !title.isEmpty, !place.isEmpty else { continue }
             let verb = (parts["verb"] ?? "").lowercased()
             let leaving = verb.hasPrefix("leave") || verb.contains("leaving") || verb.hasPrefix("get out") || verb.hasPrefix("go from")
-            return .remind(title: title, place: place, onArrive: !leaving)
+            let join = (parts["join"] ?? "").lowercased()
+            let every = ["every time", "each time", "whenever"].contains(join)
+            return .remind(title: title, place: place, onArrive: !leaving, everyVisit: every)
         }
         return nil
     }

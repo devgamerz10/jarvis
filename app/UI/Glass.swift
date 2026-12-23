@@ -67,9 +67,12 @@ extension View {
       .listRowSeparator(.hidden)
   }
 
-  /// A List row drawn as one slice of a glass card.
-  func cardRow(_ part: CardPart, below: CGFloat = Theme.Space.x14) -> some View {
-    background(GlassSlice(part: part))
+  /// A List row drawn as one slice of a glass card. `divider` is how far in the line
+  /// above the row starts; nil for no line.
+  func cardRow(
+    _ part: CardPart, below: CGFloat = Theme.Space.x14, divider: CGFloat? = Theme.Space.x18
+  ) -> some View {
+    background(GlassSlice(part: part, divider: divider))
       .bareRow(below: part.roundsBottom ? below : 0)
   }
 
@@ -129,6 +132,7 @@ enum CardPart {
 /// belong to its neighbours; stacked, the slices read as one card.
 struct GlassSlice: View {
   let part: CardPart
+  var divider: CGFloat? = Theme.Space.x18
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
   private var shape: RoundedRectangle {
@@ -144,8 +148,9 @@ struct GlassSlice: View {
         if reduceTransparency {
           shape.fill(Theme.Glass.solid)
         } else {
-          shape.fill(.ultraThinMaterial)
-          shape.fill(Theme.Glass.sheenEnd)
+          // Not the blur: each row would blur its own piece of the backdrop, in its own shade.
+          shape.fill(Theme.Glass.rows)
+          shape.fill(Theme.Glass.sheenMid)
         }
         shape.strokeBorder(part.roundsTop ? Theme.Glass.edgeTop : Theme.Glass.edge, lineWidth: 1)
       }
@@ -154,11 +159,12 @@ struct GlassSlice: View {
     }
     .clipped()
     .overlay(alignment: .top) {
-      if !part.roundsTop {
+      if !part.roundsTop, let divider {
         Rectangle()
           .fill(Theme.Glass.divider)
           .frame(height: Theme.Size.hairline)
-          .padding(.horizontal, Theme.Space.x18)
+          .padding(.leading, divider)
+          .padding(.trailing, Theme.Space.x18)
       }
     }
     .background {

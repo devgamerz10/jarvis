@@ -40,7 +40,7 @@ private struct CheckMark: Shape {
 /// The round box: empty ring, or filled with the mark drawn in.
 struct CheckCircle: View {
   let checked: Bool
-  static let size: CGFloat = 26
+  static let size = TodoLayout.ring
 
   var body: some View {
     ZStack {
@@ -66,6 +66,18 @@ struct CheckCircle: View {
   }
 }
 
+/// Where things stand in a to-do row, so every row and the line above it agree: the ring
+/// under the first letter of the card's heading, then every title at one edge.
+enum TodoLayout {
+  static let ring: CGFloat = 26
+  /// Before the box: its touch area is wider than the ring drawn in it.
+  static let box = Theme.Space.x18 - (Theme.Size.touch - ring) / 2
+  /// Between the box and the title.
+  static let gap = Theme.Space.x4
+  /// Where the titles start.
+  static let text = box + Theme.Size.touch + gap
+}
+
 /// One to-do row: the box on the left, the row beside it. Ticking plays the
 /// animation first and marks the task done a moment later, so it is seen leaving.
 struct TodoRow<Content: View>: View {
@@ -84,7 +96,7 @@ struct TodoRow<Content: View>: View {
         CheckCircle(checked: checked)
       }
       .buttonStyle(PressStyle())
-      .padding(.leading, Theme.Space.x6)
+      .padding(.leading, TodoLayout.box)
       .accessibilityLabel("Mark done: \(title)")
       Button(action: onOpen) {
         content(checked)

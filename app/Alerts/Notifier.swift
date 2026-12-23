@@ -23,6 +23,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
   /// and what "Done" on one of them does.
   var reserved: (() -> Int)?
   var afterSync: (() async -> Void)?
+  /// Looks at what is pending before it is cleared, and hears that it is about to be.
+  var beforeSync: (() async -> Void)?
+  var onClear: (() -> Void)?
   var onPlaceDone: ((String) -> Void)?
 
   private var syncGeneration = 0
@@ -61,21 +64,34 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     }
   }
 
+  private var briefOn: Bool { (UserDefaults.standard.object(forKey: "morningBrief") as? Bool) ?? true }
+  // iOS keeps 64 pending notifications; the morning briefs take the last few places.
+  private var room: Int { (briefOn ? 64 - Self.briefDays : 64) - (reserved?() ?? 0) }
+
+  /// Works out which items get no alert, without waiting for iOS to take the alerts.
+  func countDropped(_ items: [Item]) {
+    let plan = AlertPlan.plan(for: items, now: Date(), calendar: Calendar.current, limit: room)
+    droppedIDs = plan.droppedItemIDs
+    dropped = plan.droppedItemIDs.count
+  }
+
   /// Replaces all pending requests with `AlertPlan.pending`.
   func sync(with items: [Item]) async {
     let center = UNUserNotificationCenter.current()
     syncGeneration += 1
     let generation = syncGeneration
+    await beforeSync?()
+    // A newer sync started while we looked; it does the whole job.
+    if generation != syncGeneration { return }
 
     let calendar = Calendar.current
-    // iOS keeps 64 pending notifications; the morning briefs take the last few places.
-    let briefOn = (UserDefaults.standard.object(forKey: "morningBrief") as? Bool) ?? true
     let plan = AlertPlan.plan(
       for: items, now: Date(), calendar: calendar,
-      limit: (briefOn ? 64 - Self.briefDays : 64) - (reserved?() ?? 0))
+      limit: room)
     droppedIDs = plan.droppedItemIDs
     dropped = plan.droppedItemIDs.count
 
+    onClear?()
     center.removeAllPendingNotificationRequests()
     for alert in plan.alerts {
       // A newer sync started while we were adding; let it finish the job.
