@@ -34,6 +34,7 @@ private struct TodayWidgetView: View {
             .font(.system(size: 14, weight: .semibold))
             .monospacedDigit()
             .minimumScaleFactor(0.8)
+            .rolls(summary)
         }
         .lineLimit(1)
         Spacer(minLength: 0)
@@ -88,6 +89,7 @@ private struct DayRuler: View {
         present(space.size.width)
       }
     }
+    .animation(WidgetMotion.move, value: now)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(spoken)
   }

@@ -97,6 +97,30 @@ enum WidgetLook {
   }
 }
 
+// MARK: - Motion
+
+/// Widgets only move when their content changes, for a moment; iOS allows nothing that
+/// keeps running. The same soft landing as the app's lists and tick boxes.
+enum WidgetMotion {
+  static let move = Animation.spring(response: 0.42, dampingFraction: 0.86)
+  static let pop = Animation.spring(response: 0.3, dampingFraction: 0.6)
+  /// A finished row shrinks away; the next one comes up from below.
+  static var row: AnyTransition {
+    .asymmetric(
+      insertion: .move(edge: .bottom).combined(with: .opacity),
+      removal: .scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
+  }
+  static var swap: AnyTransition { .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity) }
+}
+
+extension View {
+  /// Digits and words roll to their new value.
+  func rolls<Value: Equatable>(_ value: Value) -> some View {
+    contentTransition(.numericText())
+      .animation(WidgetMotion.move, value: value)
+  }
+}
+
 // MARK: - Backdrop
 
 extension View {
@@ -137,6 +161,7 @@ struct TickRuler: View {
           .frame(width: 3, height: index % 5 == 0 ? height * 1.5 : height)
       }
     }
+    .animation(WidgetMotion.move, value: lit)
     .accessibilityHidden(true)
   }
 }
@@ -161,6 +186,8 @@ struct Bust: View {
       .widgetAccentedRenderingMode(.desaturated)
       .scaledToFit()
       .frame(width: size, height: size)
+      .id(mood)
+      .transition(WidgetMotion.swap)
       .accessibilityHidden(true)
   }
 }

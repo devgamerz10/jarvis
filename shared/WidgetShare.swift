@@ -27,8 +27,8 @@ struct WidgetSnapshot: Codable, Equatable {
   var items: [Item]
   /// Money entries of the last two months.
   var money: [Money]
-  /// When a task was last ticked on a widget: the next drawing has to be quick.
-  var tickedAt: Date?
+  /// When the list or the money last changed: the next drawing has to be quick.
+  var changedAt: Date?
 }
 
 enum WidgetShare {

@@ -60,6 +60,7 @@ private struct UpNextView: View {
           .fontWidth(.expanded)
           .monospacedDigit()
           .minimumScaleFactor(0.6)
+          .rolls(due.timeIntervalSince(entry.date))
           .widgetAccentable()
         Text(next.title)
           .font(.system(size: 14, weight: .semibold))
@@ -105,6 +106,7 @@ private struct UpNextSmall: View {
           .font(.system(size: 34, weight: .bold))
           .fontWidth(.expanded)
           .monospacedDigit()
+          .rolls(due)
         Text(WidgetLook.half(due))
           .font(.system(size: 13, weight: .bold))
       }
@@ -116,12 +118,15 @@ private struct UpNextSmall: View {
         .minimumScaleFactor(0.85)
         .padding(.top, 5)
         .privacySensitive()
+        .id(next.id)
+        .transition(WidgetMotion.row)
       Spacer(minLength: 4)
       Text(WidgetLook.countdown(due, now: entry.date))
         .font(.system(size: 13, weight: .semibold))
         .monospacedDigit()
         .foregroundStyle(onPale ? WidgetLook.deep : WidgetLook.pale)
         .lineLimit(1)
+        .rolls(due.timeIntervalSince(entry.date))
         .padding(.bottom, 6)
       TickRuler(
         total: 20, lit: Countdown.ticks(of: 20, to: due, now: entry.date), height: 10,
@@ -130,6 +135,7 @@ private struct UpNextSmall: View {
     .foregroundStyle(ink)
     .padding(16)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .animation(WidgetMotion.move, value: next.id)
     .accessibilityElement(children: .combine)
   }
 

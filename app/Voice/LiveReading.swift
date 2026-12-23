@@ -66,7 +66,8 @@ final class LiveReading {
     close()
     await reading?.value
     guard samples.count > Self.rate / 2 else { return nil }
-    if judgedOn < samples.count { await judge(samples) }
+    // Judged on everything he said already: what came after is only quiet.
+    if judgedOn < min(samples.count, spoken + Self.rate / 5) { await judge(samples) }
     let gujarati = isGujarati == true
     UserDefaults.standard.set(gujarati, forKey: Self.lastKey)
     guard gujarati else { return nil }

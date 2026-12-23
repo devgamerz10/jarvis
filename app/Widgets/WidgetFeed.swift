@@ -6,6 +6,7 @@
 import Combine
 import Foundation
 import JarvisCore
+import UIKit
 import WidgetKit
 
 @MainActor
@@ -21,7 +22,6 @@ final class WidgetFeed {
   private var watch: Set<AnyCancellable> = []
   private var pending: Task<Void, Never>?
   private var last: WidgetSnapshot?
-  private var tickedAt: Date?
 
   private init() {}
 
@@ -32,14 +32,17 @@ final class WidgetFeed {
     runtime.store.$items
       .sink { [weak self] _ in Task { @MainActor in self?.schedule() } }
       .store(in: &watch)
+    NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
+      .sink { [weak self] _ in Task { @MainActor in self?.pushNow() } }
+      .store(in: &watch)
     runtime.money.$entries
       .sink { [weak self] _ in Task { @MainActor in self?.schedule() } }
       .store(in: &watch)
   }
 
-  /// Writes now. For a tick on the widget itself, which redraws as soon as this returns.
-  func pushTick() {
-    tickedAt = Date()
+  /// Writes now. For a tick on the widget itself, which redraws as soon as this returns,
+  /// and for leaving the app, when the Home Screen is about to show the widget.
+  func pushNow() {
     pending?.cancel()
     pending = nil
     push()
@@ -68,13 +71,14 @@ final class WidgetFeed {
     let money = runtime.money.entries
       .filter { $0.date > moneyAfter }
       .map { WidgetSnapshot.Money(paise: $0.paise, isIncome: $0.isIncome, date: $0.date) }
-    let snapshot = WidgetSnapshot(items: items, money: money, tickedAt: tickedAt)
-    if snapshot == last { return }
+    let snapshot = WidgetSnapshot(items: items, money: money, changedAt: now)
+    if let last, last.items == items, last.money == money { return }
     if WidgetShare.write(snapshot) {
       last = snapshot
       // The list first: it is the one he taps and watches.
-      WidgetCenter.shared.reloadTimelines(ofKind: "JarvisTodo")
-      WidgetCenter.shared.reloadAllTimelines()
+      for kind in ["JarvisTodo", "JarvisUpNext", "JarvisToday", "JarvisMoney"] {
+        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+      }
     }
   }
 }

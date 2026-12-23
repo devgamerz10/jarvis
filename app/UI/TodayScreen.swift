@@ -92,20 +92,13 @@ struct TodayScreen: View {
         .bareRow(below: Theme.Space.x14)
     } else {
       let count = summary.upcoming.count + 1
-      Text("To do, \(summary.upcoming.count)")
-        .textRole(.status)
-        .foregroundStyle(Theme.soft)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, Theme.Space.x12)
-        .padding(.bottom, Theme.Space.x8)
-        .padding(.horizontal, Theme.Space.x18)
-        .accessibilityAddTraits(.isHeader)
+      CardHeader(title: "To do", detail: "\(summary.upcoming.count)")
         .cardRow(.first)
       ForEach(Array(summary.upcoming.enumerated()), id: \.element.id) { index, item in
         TodoRow(title: item.title, onCheck: { store.markDone(item.id) }, onOpen: { editing = item }) { struck in
           ItemRow(item: item, now: summary.now, struck: struck)
         }
-        .cardRow(CardPart.of(index: index + 1, count: count))
+        .cardRow(CardPart.of(index: index + 1, count: count), divider: index == 0 ? nil : TodoLayout.text)
         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneAndSnooze(item) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) { delete(item) }
         .accessibilityHint("Opens the editor. Swipe for done, snooze or delete.")
@@ -117,20 +110,13 @@ struct TodayScreen: View {
   private func needsYou(_ summary: DaySummary) -> some View {
     if !summary.overdue.isEmpty {
       let count = summary.overdue.count + 1
-      Text("Needs you, \(summary.overdue.count) overdue")
-        .textRole(.status)
-        .foregroundStyle(Theme.soft)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, Theme.Space.x12)
-        .padding(.bottom, Theme.Space.x8)
-        .padding(.horizontal, Theme.Space.x18)
-        .accessibilityAddTraits(.isHeader)
+      CardHeader(title: "Needs you", detail: "\(summary.overdue.count) overdue")
         .cardRow(.first)
       ForEach(Array(summary.overdue.enumerated()), id: \.element.id) { index, item in
         TodoRow(title: item.title, onCheck: { store.markDone(item.id) }, onOpen: { editing = item }) { struck in
           OverdueRow(item: item, now: summary.now, struck: struck)
         }
-        .cardRow(CardPart.of(index: index + 1, count: count))
+        .cardRow(CardPart.of(index: index + 1, count: count), divider: index == 0 ? nil : TodoLayout.text)
         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneAndSnooze(item) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) { delete(item) }
         .accessibilityHint("Opens the editor. Swipe for done, snooze or delete.")
@@ -143,14 +129,7 @@ struct TodayScreen: View {
   private func doneToday(_ summary: DaySummary) -> some View {
     if !summary.doneToday.isEmpty {
       let count = summary.doneToday.count + 1
-      Text("Done today, \(summary.doneToday.count)")
-        .textRole(.status)
-        .foregroundStyle(Theme.soft)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, Theme.Space.x12)
-        .padding(.bottom, Theme.Space.x8)
-        .padding(.horizontal, Theme.Space.x18)
-        .accessibilityAddTraits(.isHeader)
+      CardHeader(title: "Done today", detail: "\(summary.doneToday.count)")
         .cardRow(.first)
       ForEach(Array(summary.doneToday.enumerated()), id: \.element.id) { index, item in
         HStack(spacing: 0) {
@@ -163,14 +142,14 @@ struct TodayScreen: View {
             CheckCircle(checked: true)
           }
           .buttonStyle(PressStyle())
-          .padding(.leading, Theme.Space.x6)
+          .padding(.leading, TodoLayout.box)
           .accessibilityLabel("Mark not done: \(item.title)")
           Button { editing = item } label: {
-            DoneRow(item: item, now: summary.now)
+            DoneRow(item: item, now: summary.now, leading: TodoLayout.gap)
           }
           .buttonStyle(PressStyle())
         }
-        .cardRow(CardPart.of(index: index + 1, count: count))
+        .cardRow(CardPart.of(index: index + 1, count: count), divider: index == 0 ? nil : TodoLayout.text)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) { delete(item) }
         .accessibilityHint("Opens the editor. Swipe to delete.")
       }

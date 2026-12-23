@@ -89,6 +89,7 @@ private struct MoneyWidgetView: View {
         .monospacedDigit()
         .foregroundStyle(.white)
         .minimumScaleFactor(0.5)
+        .rolls(entry.month.spentPaise)
         .privacySensitive()
       Text("spent in " + WidgetLook.month(entry.date))
         .font(.system(size: 13, weight: .medium))
@@ -104,6 +105,7 @@ private struct MoneyWidgetView: View {
       .monospacedDigit()
       .foregroundStyle(WidgetLook.good)
       .lineLimit(1)
+      .rolls(entry.month.receivedPaise)
       .minimumScaleFactor(0.6)
       .privacySensitive()
   }
@@ -130,6 +132,7 @@ private struct DayBars: View {
       }
     }
     .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .bottomLeading)
+    .animation(WidgetMotion.move, value: days)
     .accessibilityHidden(true)
   }
 }

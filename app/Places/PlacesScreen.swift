@@ -20,7 +20,7 @@ struct PlacesScreen: View {
           .foregroundStyle(Theme.text)
           .accessibilityAddTraits(.isHeader)
         Spacer(minLength: Theme.Space.x8)
-        GlassChip(text: "\(store.reminders.count) waiting")
+        GlassChip(text: "\(store.stillWaiting.count) waiting")
       }
       .padding(.top, Theme.Space.x12)
       .bareRow(below: Theme.Space.x16)
@@ -36,11 +36,11 @@ struct PlacesScreen: View {
         .bareRow(below: Theme.Space.x16)
       }
 
-      ForEach(store.reminders.sorted { $0.createdAt > $1.createdAt }) { reminder in
+      ForEach(store.stillWaiting) { reminder in
         PlaceLine(
           symbol: reminder.onArrive ? "arrow.down.to.line" : "arrow.up.forward",
           title: Format.capitalized(reminder.title),
-          detail: (reminder.onArrive ? "When you reach " : "When you leave ")
+          detail: (reminder.isEveryVisit ? "Every time you " : "Once, when you ") + (reminder.onArrive ? "reach " : "leave ")
             + Format.capitalized(store.place(reminder.placeID)?.name ?? "a deleted place"))
           .bareRow(below: Theme.Space.x12)
           .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -53,6 +53,31 @@ struct PlacesScreen: View {
             }
           }
           .accessibilityHint("Swipe right when it is done, left to delete.")
+      }
+
+      if !store.shown.isEmpty {
+        Text("Already reminded")
+          .textRole(.label)
+          .foregroundStyle(Theme.soft)
+          .padding(.horizontal, Theme.Space.x6)
+          .bareRow(below: Theme.Space.x10)
+        ForEach(store.shown) { reminder in
+          PlaceLine(
+            symbol: "checkmark",
+            title: Format.capitalized(reminder.title),
+            detail: "Swipe right to be reminded once more at "
+              + Format.capitalized(store.place(reminder.placeID)?.name ?? "that place"))
+            .bareRow(below: Theme.Space.x12)
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+              Button { store.remindAgain(reminder.id) } label: { Label("Again", systemImage: "arrow.clockwise") }
+                .tint(Theme.Blue.mid)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+              Button(role: .destructive) { store.finish(reminder.id) } label: {
+                Label("Delete", systemImage: "trash")
+              }
+            }
+        }
       }
 
       Text("Saved places")
@@ -101,7 +126,7 @@ struct PlacesScreen: View {
   private var line: String {
     if !store.allowed { return "Location is off for Jarvis. Allow it in Settings, or these cannot fire." }
     if store.places.isEmpty { return "Save a place first, like your factory or home." }
-    if store.reminders.isEmpty {
+    if store.stillWaiting.isEmpty {
       return "Say \u{201C}remind me to collect the samples when I reach the factory\u{201D}."
     }
     return "I will tell you when you get there."
@@ -281,6 +306,7 @@ private struct PlaceReminderAdder: View {
   @State private var title = ""
   @State private var placeID: UUID?
   @State private var onArrive = true
+  @State private var every = false
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -300,6 +326,7 @@ private struct PlaceReminderAdder: View {
             Text("When I leave it").tag(false)
           }
           .pickerStyle(.segmented)
+          Toggle("Every time", isOn: $every)
         }
       }
       .scrollContentBackground(.hidden)
@@ -314,7 +341,7 @@ private struct PlaceReminderAdder: View {
           Button("Save") {
             if let placeID {
               Task { await store.askPermission() }
-              store.addReminder(title: title, placeID: placeID, onArrive: onArrive)
+              store.addReminder(title: title, placeID: placeID, onArrive: onArrive, every: every)
             }
             dismiss()
           }

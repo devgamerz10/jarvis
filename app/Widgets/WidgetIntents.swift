@@ -39,7 +39,7 @@ struct TickTaskIntent: LiveActivityIntent {
         // The same call as the tick box on Today.
         store.markDone(id)
       }
-      WidgetFeed.shared.pushTick()
+      WidgetFeed.shared.pushNow()
     }
     return .result()
   }

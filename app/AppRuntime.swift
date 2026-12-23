@@ -59,6 +59,8 @@ final class AppRuntime {
     store.onChange = { [weak self] _ in self?.resync() }
     places.onChange = { [weak self] in self?.resync() }
     notifier.reserved = { [places] in places.groups.count + PrepScheduler.most }
+    notifier.beforeSync = { [places] in await places.noteShown() }
+    notifier.onClear = { [places] in places.disarm() }
     notifier.afterSync = { [weak self, places] in
       await places.schedule()
       await self?.schedulePrep()

@@ -140,18 +140,38 @@ struct DayTrack: View {
   }
 }
 
-/// A row of the next items: time, title, one line of detail.
+/// The heading of a list card: what it holds on the left, how many on the right.
+struct CardHeader: View {
+  let title: String
+  let detail: String
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x8) {
+      Text(title)
+        .textRole(.cardTitle)
+        .foregroundStyle(Theme.text)
+      Spacer(minLength: 0)
+      Text(detail)
+        .textRole(.status)
+        .foregroundStyle(Theme.muted)
+        .contentTransition(.numericText())
+    }
+    .padding(.top, Theme.Space.x16)
+    .padding(.bottom, Theme.Space.x4)
+    .padding(.horizontal, Theme.Space.x18)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isHeader)
+  }
+}
+
+/// A row of the next items: title and one line of detail, the time at the right edge.
 struct ItemRow: View {
   let item: Item
   let now: Date
   var struck = false
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x14) {
-      Text(item.due.map { Format.time($0) } ?? "")
-        .textRole(.time)
-        .foregroundStyle(Theme.text)
-        .frame(minWidth: Theme.Size.timeColumn, alignment: .leading)
+    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.x12) {
       VStack(alignment: .leading, spacing: Theme.Space.x4) {
         Text(Format.capitalized(item.title))
           .textRole(.rowTitle)
@@ -163,9 +183,14 @@ struct ItemRow: View {
           .foregroundStyle(Theme.muted)
       }
       Spacer(minLength: 0)
+      Text(item.due.map { Format.time($0) } ?? "")
+        .textRole(.time)
+        .foregroundStyle(struck ? Theme.muted : Theme.soft)
+        .fixedSize()
     }
-    .padding(.vertical, Theme.Space.x13)
-    .padding(.horizontal, Theme.Space.x18)
+    .padding(.vertical, Theme.Space.x12)
+    .padding(.leading, TodoLayout.gap)
+    .padding(.trailing, Theme.Space.x18)
     .contentShape(Rectangle())
   }
 }
@@ -174,6 +199,8 @@ struct ItemRow: View {
 struct DoneRow: View {
   let item: Item
   let now: Date
+  /// Less on Today, where the box stands before it.
+  var leading: CGFloat = Theme.Space.x18
 
   var body: some View {
     HStack(alignment: .center, spacing: Theme.Space.x12) {
@@ -190,7 +217,8 @@ struct DoneRow: View {
       Spacer(minLength: 0)
     }
     .padding(.vertical, Theme.Space.x12)
-    .padding(.horizontal, Theme.Space.x18)
+    .padding(.leading, leading)
+    .padding(.trailing, Theme.Space.x18)
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
     .accessibilityLabel("Done: \(item.title)")
@@ -222,7 +250,8 @@ struct OverdueRow: View {
         .fixedSize()
     }
     .padding(.vertical, Theme.Space.x12)
-    .padding(.horizontal, Theme.Space.x18)
+    .padding(.leading, TodoLayout.gap)
+    .padding(.trailing, Theme.Space.x18)
     .contentShape(Rectangle())
   }
 }

@@ -90,6 +90,11 @@ final class Listener: ObservableObject {
   /// A Gujarati sentence is over after this much real quiet.
   private static let gujaratiPause: Double = 1.0
 
+  /// An English sentence is over when the microphone has been quiet this long and no new
+  /// words have come for a little while.
+  private static let englishPause: Double = 1.0
+  private static let englishWordsPause: Double = 0.7
+
   /// Reads whether the glasses are available as a microphone without opening it,
   /// so the screens are right before the first conversation. The category is set
   /// (not activated) because Bluetooth inputs are only listed under play-and-record.
@@ -133,6 +138,7 @@ final class Listener: ObservableObject {
     self.live = live
     defer { live?.close() }
     var loudTicks = 0
+    var soundTicks = 0
     var lastLoud = Date()
     var lastSound = Date()
     let asked = Date()
@@ -209,6 +215,7 @@ final class Listener: ObservableObject {
           lastLoud = now
         }
         if micPaused || snap.level > Self.pauseLevel { lastSound = now }
+        if !micPaused && snap.level > Self.pauseLevel { soundTicks += 1 }
         if snap.text != lastText {
           lastText = snap.text
           lastChange = now
@@ -242,6 +249,10 @@ final class Listener: ObservableObject {
           now.timeIntervalSince(lastSound) >= Self.gujaratiPause { break }
         // In a noisy room the quiet never comes, so words that stopped long ago end it too.
         let wordsStopped = now.timeIntervalSince(lastChange)
+        // The words reach the recogniser late, so the quiet itself ends it sooner. Only when
+        // the microphone hears him well enough to tell speech from quiet.
+        if live?.isGujarati != true, heardSomething, soundTicks >= 5, wordsStopped >= Self.englishWordsPause,
+          now.timeIntervalSince(lastSound) >= min(Self.englishPause, silenceSeconds) { break }
         if heardSomething && wordsStopped >= silenceSeconds && (!stillSpeaking || wordsStopped >= 4) { break }
         if !heardSomething && !stillSpeaking && now.timeIntervalSince(start) >= noSpeechSeconds { break }
         // Speech the English recogniser made nothing of, then quiet: it was Gujarati.

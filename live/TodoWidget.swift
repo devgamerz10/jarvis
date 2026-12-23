@@ -88,14 +88,17 @@ private struct TodoLarge: View {
         ForEach(rest) { item in
           TodoRow(item: item, overdue: day.isOverdue(item, now: now), now: now)
             .frame(maxHeight: 38)
+            .transition(WidgetMotion.row)
         }
         Spacer(minLength: 0)
         HStack {
           Text("\(day.open.count) left today")
+            .rolls(day.open.count)
             .foregroundStyle(WidgetLook.muted)
           Spacer()
           if !day.done.isEmpty {
             Text("\(day.done.count) done")
+              .rolls(day.done.count)
               .foregroundStyle(WidgetLook.good)
           }
         }
@@ -106,6 +109,7 @@ private struct TodoLarge: View {
       .padding(.horizontal, 18)
       .padding(.top, 6)
       .padding(.bottom, 14)
+      .animation(WidgetMotion.move, value: rest)
     }
   }
 }
@@ -138,6 +142,8 @@ private struct TodoHero: View {
       words
     }
     .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 24, bottomTrailingRadius: 24))
+    .animation(WidgetMotion.move, value: first)
+    .animation(WidgetMotion.move, value: late)
   }
 
   private var words: some View {
@@ -148,6 +154,7 @@ private struct TodoHero: View {
         .monospacedDigit()
         .lineLimit(1)
         .minimumScaleFactor(0.6)
+        .rolls(headline)
       if let first {
         HStack(spacing: 0) {
           TickRing(item: first, colour: ink, size: 24)
@@ -159,6 +166,8 @@ private struct TodoHero: View {
         }
         .frame(height: 44)
         .padding(.top, 4)
+        .id(first.id)
+        .transition(WidgetMotion.row)
       } else {
         Text(coming)
           .font(.system(size: 15, weight: .semibold))
@@ -218,9 +227,11 @@ private struct TodoMedium: View {
         ForEach(shown) { item in
           TodoRow(item: item, overdue: day.isOverdue(item, now: now), now: now, short: true)
             .frame(maxHeight: 42)
+            .transition(WidgetMotion.row)
         }
         if !shown.isEmpty { Spacer(minLength: 0) }
       }
+      .animation(WidgetMotion.move, value: shown)
       .padding(.vertical, 16)
       .padding(.leading, 12)
       .padding(.trailing, 14)
@@ -237,6 +248,7 @@ private struct TodoMedium: View {
           .font(.system(size: 30, weight: .bold))
           .fontWidth(.expanded)
           .monospacedDigit()
+          .rolls(late > 0 ? late : day.open.count)
         Text(late > 0 ? "late" : "left")
           .font(.system(size: 14, weight: .semibold))
       }
@@ -251,6 +263,7 @@ private struct TodoMedium: View {
     }
     .frame(width: 98)
     .clipShape(UnevenRoundedRectangle(bottomTrailingRadius: 24, topTrailingRadius: 24))
+    .animation(WidgetMotion.move, value: mood)
   }
 }
 
@@ -276,6 +289,7 @@ private struct TodoRing: View {
         .stroke(Color.white, style: StrokeStyle(lineWidth: 5, lineCap: .round))
         .rotationEffect(.degrees(-90))
         .padding(2.5)
+        .animation(WidgetMotion.move, value: share)
         .widgetAccentable()
       VStack(spacing: 0) {
         Text("\(left)")
@@ -321,16 +335,17 @@ private struct TickStyle: ToggleStyle {
   private static let reach: CGFloat = 12
 
   func makeBody(configuration: Configuration) -> some View {
-    Group {
-      if configuration.isOn {
-        Image(systemName: "checkmark.circle.fill")
-          .font(.system(size: size - 1, weight: .semibold))
-          .foregroundStyle(colour)
-      } else {
-        Circle()
-          .strokeBorder(colour, lineWidth: 2)
-      }
+    ZStack {
+      Circle()
+        .strokeBorder(colour, lineWidth: 2)
+        .opacity(configuration.isOn ? 0 : 1)
+      Image(systemName: "checkmark.circle.fill")
+        .font(.system(size: size - 1, weight: .semibold))
+        .foregroundStyle(colour)
+        .scaleEffect(configuration.isOn ? 1 : 0.4)
+        .opacity(configuration.isOn ? 1 : 0)
     }
+    .animation(WidgetMotion.pop, value: configuration.isOn)
     .frame(width: size, height: size)
     .frame(width: 32, alignment: .leading)
     .padding(.leading, Self.reach)
