@@ -15,3 +15,7 @@ recordings/
 .superpowers/
 voicemodel/
 vendor/
+
+# Big model downloads and promo video kept beside the code, never committed
+/downloads/
+/promo/

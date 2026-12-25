@@ -11,7 +11,9 @@ final class LiveReading {
   private static let rate = Int(UtteranceAudio.rate)
 
   /// Nil until enough has been said to tell.
-  private(set) var isGujarati: Bool?
+  private(set) var isGujarati: Bool? = SpokenLanguage.chosen.forcedGujarati
+  /// Set when the button by the mic holds the language: then nothing is judged.
+  private let forced = SpokenLanguage.chosen.forcedGujarati != nil
   /// The Gujarati words so far.
   private(set) var text = ""
   /// How much speech the language was judged on. Under four seconds the judgement is
@@ -55,6 +57,7 @@ final class LiveReading {
   }
 
   private func judge(_ samples: [Float]) async {
+    guard !forced else { return }
     guard isGujarati == nil || judgedOn < Self.sure else { return }
     isGujarati = await IndicHearing.shared.soundsGujarati(samples)
     judgedOn = samples.count
@@ -69,7 +72,7 @@ final class LiveReading {
     // Judged on everything he said already: what came after is only quiet.
     if judgedOn < min(samples.count, spoken + Self.rate / 5) { await judge(samples) }
     let gujarati = isGujarati == true
-    UserDefaults.standard.set(gujarati, forKey: Self.lastKey)
+    if !forced { UserDefaults.standard.set(gujarati, forKey: Self.lastKey) }
     guard gujarati else { return nil }
     // The last reading already heard everything he said: no need to read it again.
     if !text.isEmpty, textCovers >= spoken + Self.rate / 5 { return text }

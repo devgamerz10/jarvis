@@ -1,5 +1,5 @@
 // The Dynamic Island's buttons, under the mascot while Jarvis listens inside the app:
-// scan a card, start a meeting, Done, the microphone, and a red cancel.
+// scan a card, start a meeting, Done, the microphone, the language it listens for, and a red cancel.
 
 import SwiftUI
 
@@ -13,6 +13,8 @@ struct TalkControls: View {
   let onDone: () -> Void
   let onMic: () -> Void
   let onCancel: () -> Void
+  /// Auto, English or Gujarati; read when the next command starts.
+  @AppStorage(SpokenLanguage.key) private var language = SpokenLanguage.auto.rawValue
 
   private static let size: CGFloat = 52
   private static let doneSize: CGFloat = 68
@@ -28,10 +30,20 @@ struct TalkControls: View {
         control(
           muted ? "Mic off" : "Mic on", symbol: muted ? "mic.slash.fill" : "mic.fill",
           look: muted ? .lit : .plain, action: onMic)
+        languageControl
       }
       control("Cancel", symbol: "xmark", look: .stop, action: onCancel)
     }
     .frame(maxWidth: .infinity)
+  }
+
+  /// One tap moves Auto → English → Gujarati → Auto.
+  private var languageControl: some View {
+    let current = SpokenLanguage(rawValue: language) ?? .auto
+    return control(
+      current.title, symbol: current == .auto ? "globe" : "character.bubble.fill",
+      look: current == .auto ? .plain : .lit
+    ) { language = current.next.rawValue }
   }
 
   private enum Look { case plain, lit, main, stop }
