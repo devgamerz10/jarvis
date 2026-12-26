@@ -2,9 +2,12 @@
 # Builds the unsigned Jarvis.ipa on a macOS runner. Run from the repo root.
 set -euo pipefail
 
-newest=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
-echo "Using $newest"
-sudo xcode-select -s "$newest"
+# GitHub's Macs keep several Xcode_*.app; a home Mac has one Xcode.app, already chosen.
+newest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+if [ -n "$newest" ]; then
+  echo "Using $newest"
+  sudo xcode-select -s "$newest"
+fi
 xcodebuild -version
 
 # The neural voice model (Kokoro, about 330 MB), from the sherpa-onnx project's releases.
